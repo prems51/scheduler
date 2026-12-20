@@ -34,6 +34,23 @@ The SQLite native addon is unpacked from the ASAR archive. The schema SQL is
 bundled into the main-process build, so first launch can create the database
 without locating a separate source file.
 
+`npm run dist` also builds the Squirrel.Windows installer and update files in
+`dist/squirrel-windows/` (`RELEASES`, `.nupkg` and the Squirrel Setup `.exe`).
+
+## Automatic updates
+
+The app uses `update-electron-app` with the public update service
+`update.electronjs.org`. It checks for a newer release on startup and then
+once every hour. When a new version is downloaded, the app asks the user to
+restart. Update checks run only in the installed (packaged) app.
+
+For auto-updates on Windows, publish a GitHub Release (not a draft or
+pre-release) with a SemVer tag such as `v1.0.2`. Attach `RELEASES`, the
+`-full.nupkg` file and the Squirrel Setup `.exe` from
+`dist/squirrel-windows/`. The repository is `prems51/scheduler` and must stay
+public. The `.github/workflows/release.yml` workflow uploads these files with
+the NSIS installer when a `v*` tag is pushed.
+
 ## Data and restore
 
 The database is stored at `%APPDATA%\Timetable Manager\timetable.db`.
@@ -64,6 +81,7 @@ First stable release.
 - **Dynamic lecture timings:** each timetable now has its own start time, lecture length, lunch length and period count (5 to 8 periods, with lunch between P4 and P5). A live preview shows the period times. The new times apply to the master timetable, constraints, generated views, PDF and Excel exports. Existing timetables keep the old timings after an automatic migration, with a backup made first.
 - **Delete timetable:** a Delete timetable button on Timetable Setup removes a timetable and all of its sections, allocations, classes and availability requests, after a confirmation prompt.
 - **PDF lunch timing:** the lunch column is wider and its timing text wraps, so it no longer overflows sideways in exported PDFs.
+- **Automatic updates:** the installed app checks GitHub Releases for a new version with `update-electron-app` and asks the user to restart after the download.
 
 ## Packaged-app test checklist
 

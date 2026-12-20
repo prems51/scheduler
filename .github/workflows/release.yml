@@ -35,8 +35,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $assets = @(Get-ChildItem dist -File | Where-Object { $_.Name -match 'Setup.*\.exe(\.blockmap)?$' -or $_.Name -eq 'latest.yml' } | ForEach-Object FullName)
-          if (-not ($assets | Where-Object { $_ -match 'Setup.*\.exe$' })) { throw 'NSIS installer was not found in dist.' }
+          $installer = @(Get-ChildItem dist -File | Where-Object { $_.Name -match 'Setup.*\.exe$' })
+          if (-not $installer) { throw 'NSIS installer was not found in dist.' }
+          $squirrelDir = 'dist/squirrel-windows'
+          $squirrel = @()
+          if (Test-Path $squirrelDir) {
+            $squirrel = @(Get-ChildItem $squirrelDir -File | Where-Object { $_.Name -eq 'RELEASES' -or $_.Name -match '\.(exe|nupkg)$' })
+          }
+          if (-not ($squirrel | Where-Object { $_.Name -eq 'RELEASES' })) { throw 'Squirrel update files (RELEASES, .nupkg) were not found in dist/squirrel-windows.' }
+          $assets = @(
+            Get-ChildItem dist -File | Where-Object { $_.Name -match 'Setup.*\.exe(\.blockmap)?$' -or $_.Name -eq 'latest.yml' }
+            $squirrel
+          ) | ForEach-Object FullName
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @assets --clobber

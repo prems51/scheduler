@@ -5,8 +5,11 @@ import { registerIpcHandlers } from './ipc'
 import { runStartupBackup } from './backupApi'
 import { isEditorDirty, setEditorDirty } from './closeState'
 import { installErrorLogging, logError, logInfo } from './logger'
+import { handleSquirrelStartup } from './squirrelStartup'
+import { startAutoUpdater } from './updater'
 
 installErrorLogging()
+const squirrelStartup = handleSquirrelStartup()
 
 function createWindow() {
   const mainWindow = new BrowserWindow({
@@ -73,7 +76,7 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
+if (!squirrelStartup) app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
 
   try {
@@ -93,6 +96,7 @@ app.whenReady().then(() => {
   }
 
   registerIpcHandlers()
+  startAutoUpdater()
   createWindow()
 
   app.on('activate', () => {
