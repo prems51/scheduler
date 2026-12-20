@@ -45,8 +45,8 @@ export default function DuplicateTimetableDialog({ timetable, onClose, onDuplica
     >
       <p className="dialog-text">
         This creates a new timetable from <strong>{timetable.title}</strong>. It copies the sections,
-        subject allocations, classes, merged lectures and availability requests. Teachers, subjects
-        and venues are shared, not copied.
+        subject allocations, classes, merged lectures, availability requests and the lecture timings.
+        Teachers, subjects and venues are shared, not copied.
       </p>
       <label className="form-field form-field-wide">
         <span>New term title</span>

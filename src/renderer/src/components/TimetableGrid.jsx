@@ -1,22 +1,12 @@
-import {
-  LUNCH,
-  LUNCH_AFTER,
-  PERIODS,
-  formatTimeRange12Hour,
-  slotCellAt,
-  slotLines
-} from '@shared/gridLayout'
-
-const BEFORE_LUNCH = PERIODS.filter((period) => period.no <= LUNCH_AFTER)
-const AFTER_LUNCH = PERIODS.filter((period) => period.no > LUNCH_AFTER)
+import { LUNCH_AFTER, slotCellAt, slotLines } from '@shared/gridLayout'
+import { formatRangeSheet } from '@timing/timing.js'
+import { useTimetablePeriods } from '../context/ActiveTimetableContext'
 
 function PeriodHead({ period }) {
   return (
     <th scope="col" className="grid-head-period">
       <span className="grid-period-label">P{period.no}</span>
-      <span className="grid-period-time">
-        {formatTimeRange12Hour(period.start, period.end)}
-      </span>
+      <span className="grid-period-time">{formatRangeSheet(period)}</span>
     </th>
   )
 }
@@ -284,6 +274,10 @@ export default function TimetableGrid({
   availabilityOverlay = null,
   requestCells = null
 }) {
+  const { periods, lunch } = useTimetablePeriods()
+  const beforeLunch = periods.filter((period) => period.no <= LUNCH_AFTER)
+  const afterLunch = periods.filter((period) => period.no > LUNCH_AFTER)
+
   const focusedAnchor = focused ? slotCellAt(grid, focused.day, focused.period) : null
   const focusedSlotId = focusedAnchor?.slot.id ?? null
 
@@ -291,11 +285,11 @@ export default function TimetableGrid({
     <table className="sheet-grid">
       <colgroup>
         <col className="sheet-col-day" />
-        {BEFORE_LUNCH.map((period) => (
+        {beforeLunch.map((period) => (
           <col key={period.no} />
         ))}
         <col className="sheet-col-lunch" />
-        {AFTER_LUNCH.map((period) => (
+        {afterLunch.map((period) => (
           <col key={period.no} />
         ))}
       </colgroup>
@@ -305,15 +299,15 @@ export default function TimetableGrid({
           <th scope="col" className="grid-head-day">
             DAY
           </th>
-          {BEFORE_LUNCH.map((period) => (
+          {beforeLunch.map((period) => (
             <PeriodHead key={period.no} period={period} />
           ))}
           <th
             scope="col"
             className="grid-head-lunch"
-            aria-label={`LUNCH ${formatTimeRange12Hour(LUNCH.start, LUNCH.end)}`}
+            aria-label={`LUNCH ${formatRangeSheet(lunch)}`}
           />
-          {AFTER_LUNCH.map((period) => (
+          {afterLunch.map((period) => (
             <PeriodHead key={period.no} period={period} />
           ))}
         </tr>

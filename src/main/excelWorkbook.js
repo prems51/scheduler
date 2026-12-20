@@ -8,7 +8,9 @@ import { sheetNameFor } from '../../desktop-shared/sheetModel.js'
 import { splitLegend } from '../../desktop-shared/legend.js'
 
 const FONT = 'Calibri'
-const GRID_COLUMNS = 10 // 1 day + P1..P4 + lunch + P5..P8
+function gridColumns(model) {
+  return model.periodHeader.length + 2 // day + periods + lunch
+}
 const MIN_FONT_SIZE = 8
 const DEFAULT_ROW_HEIGHT = 15
 // Round-4 Issue 4: 38 pt per day before scaling, split over the day's lanes —
@@ -181,20 +183,21 @@ function periodColumn(periodNo) {
 /** Title block: college, department, sheet title, w.e.f. and the meta lines. */
 function writeHeader(ws, model) {
   const { college, department, title, effective, metaLeft, metaRight, counselors } = model.header
+  const columns = gridColumns(model)
 
-  styled(ws, 1, 1, 1, GRID_COLUMNS, {
+  styled(ws, 1, 1, 1, columns, {
     value: college,
     size: 14,
     bold: true,
     noBorder: true,
     minimumHeight: 20
   })
-  styled(ws, 2, 1, 2, GRID_COLUMNS, { value: department, size: 11, noBorder: true, minimumHeight: 16 })
-  styled(ws, 3, 1, 3, GRID_COLUMNS, { value: title, size: 11, bold: true, noBorder: true, minimumHeight: 16 })
+  styled(ws, 2, 1, 2, columns, { value: department, size: 11, noBorder: true, minimumHeight: 16 })
+  styled(ws, 3, 1, 3, columns, { value: title, size: 11, bold: true, noBorder: true, minimumHeight: 16 })
 
   let r = 4
   if (effective) {
-    styled(ws, r, 1, r, GRID_COLUMNS, {
+    styled(ws, r, 1, r, columns, {
       value: effective,
       size: 10,
       italic: true,
@@ -208,7 +211,7 @@ function writeHeader(ws, model) {
   if (metaLeft || metaRight || counselors) {
     styled(ws, r, 1, r, 2, { value: metaLeft, size: 10, minimumHeight: 16 })
     styled(ws, r, 3, r, 5, { value: metaRight, size: 10, minimumHeight: 16 })
-    styled(ws, r, 6, r, GRID_COLUMNS, { value: counselors, size: 10, minimumHeight: 16 })
+    styled(ws, r, 6, r, columns, { value: counselors, size: 10, minimumHeight: 16 })
     r += 1
   }
   return r // first free row (no blank row yet)
@@ -289,7 +292,8 @@ function writeGrid(ws, model, startRow) {
  */
 function writeLegend(ws, model, startRow) {
   const entries = model.legend
-  styled(ws, startRow, 1, startRow, GRID_COLUMNS, {
+  const columns = gridColumns(model)
+  styled(ws, startRow, 1, startRow, columns, {
     value: 'Legend',
     size: 10,
     bold: true,
@@ -305,7 +309,9 @@ function writeLegend(ws, model, startRow) {
     { from: 5, to: 5, label: 'Faculty Name' }
   ]
 
-  for (const offset of [0, 5]) {
+  const { rowCount, left, right } = splitLegend(entries)
+  const groups = columns >= 10 ? [[0, left], [5, right]] : [[0, entries]]
+  for (const [offset] of groups) {
     for (const field of fields) {
       styled(ws, headRow, field.from + offset, headRow, field.to + offset, {
         value: field.label,
@@ -316,34 +322,44 @@ function writeLegend(ws, model, startRow) {
     }
   }
 
-  const { rowCount, left, right } = splitLegend(entries)
   let r = headRow + 1
-
-  for (let index = 0; index < rowCount; index += 1) {
-    for (const [offset, entry] of [
-      [0, left[index]],
-      [5, right[index]]
-    ]) {
-      if (!entry) continue
-      styled(ws, r, 1 + offset, { value: entry.code, size: 9, bold: true })
-      styled(ws, r, 2 + offset, r, 3 + offset, { value: entry.name, size: 9 })
-      styled(ws, r, 4 + offset, { value: entry.teachers || '—', size: 9 })
-      styled(ws, r, 5 + offset, { value: entry.teacherNames || '—', size: 8 })
+  if (columns >= 10) {
+    for (let index = 0; index < rowCount; index += 1) {
+      for (const [offset, entry] of [
+        [0, left[index]],
+        [5, right[index]]
+      ]) {
+        if (!entry) continue
+        styled(ws, r, 1 + offset, { value: entry.code, size: 9, bold: true })
+        styled(ws, r, 2 + offset, r, 3 + offset, { value: entry.name, size: 9 })
+        styled(ws, r, 4 + offset, { value: entry.teachers || '—', size: 9 })
+        styled(ws, r, 5 + offset, { value: entry.teacherNames || '—', size: 8 })
+      }
+      r += 1
     }
-    r += 1
+  } else {
+    for (const entry of entries) {
+      styled(ws, r, 1, { value: entry.code, size: 9, bold: true })
+      styled(ws, r, 2, r, 3, { value: entry.name, size: 9 })
+      styled(ws, r, 4, { value: entry.teachers || '—', size: 9 })
+      styled(ws, r, 5, { value: entry.teacherNames || '—', size: 8 })
+      r += 1
+    }
   }
   return r
 }
 
 /** Coordinator — convener signature line. */
 function writeFooter(ws, model, row) {
-  styled(ws, row, 1, row, 5, {
+  const columns = gridColumns(model)
+  const split = Math.max(1, Math.floor(columns / 2))
+  styled(ws, row, 1, row, split, {
     value: `Coordinator: ${model.footer.coordinator || '—'}`,
     size: 10,
     bold: true,
     noBorder: true
   })
-  styled(ws, row, 6, row, GRID_COLUMNS, {
+  styled(ws, row, split + 1, row, columns, {
     value: `Convener: ${model.footer.convener || '—'}`,
     size: 10,
     bold: true,
@@ -356,7 +372,13 @@ function writeFooter(ws, model, row) {
 function writeSheet(wb, model, sheetName) {
   const ws = wb.addWorksheet(sheetName, { views: [{ showGridLines: false }] })
 
-  const COLUMN_WIDTHS = [12, 11, 11, 11, 11, 4, 11, 11, 11, 11]
+  const periodCount = model.periodHeader.length
+  const COLUMN_WIDTHS = [
+    12,
+    ...Array.from({ length: Math.min(4, periodCount) }, () => 11),
+    4,
+    ...Array.from({ length: Math.max(0, periodCount - 4) }, () => 11)
+  ]
   COLUMN_WIDTHS.forEach((width, index) => {
     ws.getColumn(index + 1).width = width
   })
@@ -383,7 +405,7 @@ function writeSheet(wb, model, sheetName) {
   r = writeLegend(ws, model, r)
   r += 1
   const lastRow = writeFooter(ws, model, r)
-  ws.pageSetup.printArea = `A1:${columnLetter(GRID_COLUMNS)}${lastRow - 1}`
+  ws.pageSetup.printArea = `A1:${columnLetter(gridColumns(model))}${lastRow - 1}`
 }
 
 /**

@@ -391,6 +391,25 @@ describe('availability storage', () => {
     ).toBe(0)
   })
 
+  it('rejects availability cells past the last period of the timetable', () => {
+    db.prepare('UPDATE timetables SET period_count = 5 WHERE id = ?').run(ids.timetableId)
+    expect(() =>
+      timetableCore.saveAvailability(db, ids.timetableId, 'teacher', ids.teachers.KN, [
+        { day: 1, period: 5, level: 'cannot' },
+        { day: 1, period: 6, level: 'cannot' }
+      ])
+    ).toThrow(/past the last period/i)
+    expect(
+      db.prepare('SELECT COUNT(*) AS count FROM availability WHERE timetable_id = ?').get(ids.timetableId)
+        .count
+    ).toBe(0)
+    expect(
+      timetableCore.saveAvailability(db, ids.timetableId, 'teacher', ids.teachers.KN, [
+        { day: 1, period: 5, level: 'cannot' }
+      ]).cells
+    ).toEqual([{ day: 1, period: 5, level: 'cannot' }])
+  })
+
   it('the teacher delete trigger removes their availability rows and note', () => {
     const temporary = Number(
       db
@@ -536,6 +555,28 @@ describe('availability storage', () => {
     expect(timetableCore.periodsInRange(db, 840, 1040)).toEqual([5, 6, 7, 8])
     expect(timetableCore.periodsInRange(db, 765, 820)).toEqual([])
     expect(timetableCore.periodsInRange(db, 600, 630)).toEqual([2])
+  })
+
+  it('periodsInRange follows a timetable timing (09:00 / 60) instead of the legacy table', () => {
+    db.prepare(
+      'UPDATE timetables SET start_time = ?, period_minutes = ?, lunch_minutes = ? WHERE id = ?'
+    ).run('09:00', 60, 55, ids.timetableId)
+    const customTiming = { startTime: '09:00', periodMinutes: 60, lunchMinutes: 55 }
+
+    // 09:00-11:00 -> P1 (09:00-10:00) and P2 (10:00-11:00).
+    expect(timetableCore.periodsInRange(db, 540, 660, ids.timetableId)).toEqual([1, 2])
+    expect(timetableCore.periodsInRange(db, 540, 660, customTiming)).toEqual([1, 2])
+    // The classic default timing gives the same two periods for 09:00-11:00.
+    expect(timetableCore.periodsInRange(db, 540, 660)).toEqual([1, 2])
+
+    // 13:00-13:55 is the NEW lunch break -> no periods at all.
+    expect(timetableCore.periodsInRange(db, 780, 835, ids.timetableId)).toEqual([])
+    expect(timetableCore.periodsInRange(db, 780, 835, customTiming)).toEqual([])
+
+    // 30 of 60 minutes in P2 = exactly 50% -> included.
+    expect(timetableCore.periodsInRange(db, 600, 630, ids.timetableId)).toEqual([2])
+    // P4 ends at 13:00 and P5 starts at 13:55: 12:00-13:00 picks P4 only.
+    expect(timetableCore.periodsInRange(db, 720, 780, ids.timetableId)).toEqual([4])
   })
 })
 

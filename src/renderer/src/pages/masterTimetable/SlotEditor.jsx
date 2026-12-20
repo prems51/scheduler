@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import SearchSelect from '../../components/SearchSelect'
 import ProblemList from '../../components/ProblemList'
-import { DAYS, LUNCH_AFTER, PERIODS, rangesOverlap } from '@shared/gridLayout'
+import { DAYS, LUNCH_AFTER, rangesOverlap } from '@shared/gridLayout'
+import { useTimetablePeriods } from '../../context/ActiveTimetableContext'
+import { periodLabel } from '@timing/timing.js'
 import { batchLabel } from '@shared/labels'
 import { mergeOfferState } from '../../lib/mergeOffers'
 import { initialVenueState, venueAfterKindChange } from '../../lib/venueState'
@@ -40,6 +42,7 @@ export default function SlotEditor({
 }) {
   const editing = Boolean(slot?.id)
   const startPeriod = slot?.start_period ?? period
+  const { timing, periods } = useTimetablePeriods()
 
   const [kind, setKind] = useState(slot?.kind ?? 'L')
   const [subjectId, setSubjectId] = useState(slot?.subject_id ?? null)
@@ -114,11 +117,17 @@ export default function SlotEditor({
     return () => onDirtyChange?.(false)
   }, [dirty, onDirtyChange])
 
+  const lastPeriodNo = periods.length ? periods[periods.length - 1].no : 8
   const spanLimit =
-    startPeriod <= LUNCH_AFTER ? LUNCH_AFTER + 1 - startPeriod : PERIODS.length + 1 - startPeriod
+    startPeriod <= LUNCH_AFTER ? LUNCH_AFTER + 1 - startPeriod : lastPeriodNo + 1 - startPeriod
 
   const dayLabel = DAYS.find((entry) => entry.value === day)?.label ?? ''
   const periodRange = span > 1 ? `P${startPeriod}–P${startPeriod + span - 1}` : `P${startPeriod}`
+  const firstPeriod = periods.find((entry) => entry.no === startPeriod)
+  const lastPeriod = periods.find((entry) => entry.no === startPeriod + span - 1)
+  const rangeTimes =
+    firstPeriod && lastPeriod ? `${firstPeriod.start}-${lastPeriod.end}` : ''
+  const startPeriodLabel = periodLabel(startPeriod, timing)
 
   const batchOptions = [
     { value: null, label: 'Whole section' },
@@ -564,7 +573,7 @@ export default function SlotEditor({
       ref={rootRef}
       tabIndex={-1}
       role="dialog"
-      aria-label={`${editing ? 'Edit' : 'New'} class ${dayLabel} ${periodRange}`}
+      aria-label={`${editing ? 'Edit' : 'New'} class ${dayLabel} ${periodRange}${rangeTimes ? ` (${rangeTimes})` : ''}`}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation()
@@ -574,11 +583,12 @@ export default function SlotEditor({
     >
       <div className="slot-editor-header">
         <div>
-          <h2>
+          <h2 title={startPeriodLabel}>
             {editing ? 'Edit class' : 'New class'} · {dayLabel} {periodRange}
           </h2>
           <p className="muted small">
             Sem {section.semester} - {section.name}
+            {rangeTimes ? ` · ${rangeTimes}` : ''}
           </p>
         </div>
         <button type="button" className="slot-editor-close" onClick={onClose} aria-label="Close editor">

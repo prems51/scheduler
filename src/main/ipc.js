@@ -36,6 +36,7 @@ import {
   availabilitySave,
   availabilitySummary
 } from './availabilityApi.js'
+import { timetablesGet, timetablesList, timetablesSave } from './timetableApi.js'
 import {
   chooseFolder,
   exportCombined,
@@ -212,38 +213,9 @@ export function registerIpcHandlers() {
   })
 
   // ---------------- Timetables ----------------
-  handle('timetables:list', (db) =>
-    db.prepare(
-      'SELECT id, title, effective_from, coordinator, convener FROM timetables ORDER BY id'
-    ).all()
-  )
-
-  handle('timetables:save', (db, timetable = {}) => {
-    const title = requireText(timetable.title, 'Timetable title')
-    const values = [
-      title,
-      optionalText(timetable.effective_from),
-      optionalText(timetable.coordinator),
-      optionalText(timetable.convener)
-    ]
-
-    if (timetable.id) {
-      const id = requireId(timetable.id, 'Timetable')
-      const result = db
-        .prepare(
-          'UPDATE timetables SET title = ?, effective_from = ?, coordinator = ?, convener = ? WHERE id = ?'
-        )
-        .run(...values, id)
-      if (!result.changes) fail('That timetable no longer exists.')
-      return db.prepare('SELECT * FROM timetables WHERE id = ?').get(id)
-    }
-    const info = db
-      .prepare(
-        'INSERT INTO timetables (title, effective_from, coordinator, convener) VALUES (?, ?, ?, ?)'
-      )
-      .run(...values)
-    return db.prepare('SELECT * FROM timetables WHERE id = ?').get(info.lastInsertRowid)
-  })
+  handle('timetables:list', timetablesList)
+  handle('timetables:get', timetablesGet)
+  handle('timetables:save', timetablesSave)
 
   handle('timetables:delete', (db, timetableId) => {
     const id = requireId(timetableId, 'Timetable')
@@ -481,7 +453,10 @@ export function registerIpcHandlers() {
     } else {
       fail('Free-period lookup must be for a "teacher" or a "venue".')
     }
-    return timetableCore.freePeriods(busyRows)
+    const periodCount = Number(
+      db.prepare('SELECT period_count FROM timetables WHERE id = ?').get(timetable)?.period_count ?? 8
+    )
+    return timetableCore.freePeriods(busyRows, periodCount)
   })
 
   handle('views:summary', (db, timetableId) => {

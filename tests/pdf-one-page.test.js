@@ -39,7 +39,7 @@ beforeAll(() => {
   ).toBeTruthy()
   result = JSON.parse(readFileSync(resultPath, 'utf8'))
   rmSync(resultPath, { force: true })
-})
+}, RUNNER_TIMEOUT_MS)
 
 describe('PDF export prints exactly one page per timetable (round-3 Issue 5)', () => {
   it('Section B exports as exactly one page at a readable scale', () => {
@@ -49,6 +49,14 @@ describe('PDF export prints exactly one page per timetable (round-3 Issue 5)', (
     expect(result.sectionB.scales).toHaveLength(1)
     expect(result.sectionB.titles[0]).toContain('Semester V - B')
     expect(result.sectionB.scales[0]).toBeGreaterThanOrEqual(0.7)
+  })
+
+  it('Section B with 09:00 / 60 / 55 timings is also exactly one page', () => {
+    const { error } = result.custom
+    expect(error, `custom-timing export failed: ${error}`).toBeUndefined()
+    expect(result.custom.pages).toBe(1)
+    expect(result.custom.scales).toHaveLength(1)
+    expect(result.custom.scales[0]).toBeGreaterThanOrEqual(0.7)
   })
 
   it('the stress fixture (3 lanes, merged lectures, 3 counselors) is exactly one page', () => {
@@ -67,7 +75,7 @@ describe('PDF export prints exactly one page per timetable (round-3 Issue 5)', (
 describe('the coordinator/convener line is never clipped (round-4 Issue 3)', () => {
   const minimum = mmToPx(FOOTER_MIN_MM)
 
-  for (const key of ['sectionB', 'stress']) {
+  for (const key of ['sectionB', 'custom', 'stress']) {
     it(`${key}: every sheet leaves the footer clear of the sheet bottom`, () => {
       const entry = result[key]
       expect(entry.error, `${key} export failed: ${entry.error}`).toBeUndefined()
@@ -88,7 +96,7 @@ describe('the coordinator/convener line is never clipped (round-4 Issue 3)', () 
   })
 
   it('keeps the content at the top: the scale is only ever a shrink', () => {
-    for (const key of ['sectionB', 'stress', 'combined']) {
+    for (const key of ['sectionB', 'custom', 'stress', 'combined']) {
       for (const scale of result[key].scales) {
         expect(scale).toBeGreaterThan(0)
         expect(scale).toBeLessThanOrEqual(1)

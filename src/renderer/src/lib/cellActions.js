@@ -8,10 +8,10 @@
 import { LUNCH_AFTER, PERIODS, slotCellAt } from '@shared/gridLayout'
 
 /** How many periods a slot starting at startPeriod may cover. */
-export function maxSpanFrom(startPeriod) {
+export function maxSpanFrom(startPeriod, periodCount = PERIODS.length) {
   return startPeriod <= LUNCH_AFTER
     ? LUNCH_AFTER + 1 - startPeriod
-    : PERIODS.length + 1 - startPeriod
+    : periodCount + 1 - startPeriod
 }
 
 /**
@@ -22,9 +22,9 @@ export function maxSpanFrom(startPeriod) {
  * section, venue = None, no teachers, and no id — so the editor treats it as a
  * NEW slot and saving it leaves the occupying lecture untouched.
  */
-export function activityDraftFor(day, period, cellSlot) {
+export function activityDraftFor(day, period, cellSlot, periodCount = PERIODS.length) {
   const startPeriod = cellSlot?.start_period ?? period
-  const limit = maxSpanFrom(startPeriod)
+  const limit = maxSpanFrom(startPeriod, periodCount)
   const span = Math.max(1, Math.min(Number(cellSlot?.span) || 1, limit))
   return {
     draft: true,

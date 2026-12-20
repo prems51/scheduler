@@ -24,7 +24,8 @@ function titleQualifier(activeTimetable) {
 
 export default function GeneratedView({ mode }) {
   const isFaculty = mode === 'faculty'
-  const { activeTimetable, activeId } = useActiveTimetable()
+  const { activeTimetable, activeId, timing } = useActiveTimetable()
+  const periodCount = Number(timing?.periodCount ?? 8)
   const navigate = useNavigate()
 
   const [items, setItems] = useState([])
@@ -139,7 +140,7 @@ export default function GeneratedView({ mode }) {
     }
   }, [isFaculty, showRequests, activeId, selectedId])
 
-  const grid = useMemo(() => buildGrid(rows ?? []), [rows])
+  const grid = useMemo(() => buildGrid(rows ?? [], { periodCount }), [rows, periodCount])
   const freeSet = useMemo(() => {
     if (!showFree) return null
     const set = new Set()
@@ -250,7 +251,7 @@ export default function GeneratedView({ mode }) {
             </label>
             {showFree && (
               <span className="view-free-count muted small">
-                {freeSlots.length} free (Mon–Fri, P1–P8)
+                {freeSlots.length} free (Mon–Fri, P1–P{periodCount})
               </span>
             )}
             {isFaculty && (

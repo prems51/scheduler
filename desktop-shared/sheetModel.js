@@ -3,16 +3,14 @@
 // No React, no Electron, no database: callers hand in the slot rows that the
 // IPC channels already return (slots:listBySection / views:faculty / views:venue).
 
+import { buildGrid, slotLines, viewLines } from './gridLayout.js'
+import { buildLegend } from './legend.js'
 import {
-  PERIODS,
-  LUNCH,
-  buildGrid,
+  computePeriods,
   formatTime12Hour,
   formatTimeRange12Hour,
-  slotLines,
-  viewLines
-} from './gridLayout.js'
-import { buildLegend } from './legend.js'
+  timingFromTimetable
+} from '../src/shared/timing.js'
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII']
 
@@ -47,12 +45,15 @@ export function buildSheetModel(
   kind,
   { rows = [], timetable = null, section = null, entity = null, teachers = [] } = {}
 ) {
+  const timing = timingFromTimetable(timetable)
+  const computed = computePeriods(timing)
+
   const linesFor =
     kind === 'section'
       ? masterLines
       : (slot) => viewLines(slot, kind === 'faculty' ? 'faculty' : 'venue')
 
-  const grid = buildGrid(rows)
+  const grid = buildGrid(rows, { periodCount: computed.periods.length })
   const gridDays = grid.days.map((day) => ({
     day: day.day,
     label: day.label,
@@ -132,7 +133,8 @@ export function buildSheetModel(
     kind,
     labels,
     header,
-    periodHeader: PERIODS.map((period) => ({
+    timing,
+    periodHeader: computed.periods.map((period) => ({
       no: period.no,
       label: `P${period.no}`,
       startTime: formatTime12Hour(period.start),
@@ -141,9 +143,9 @@ export function buildSheetModel(
     })),
     lunch: {
       label: 'LUNCH',
-      startTime: formatTime12Hour(LUNCH.start),
-      endTime: formatTime12Hour(LUNCH.end),
-      time: formatTimeRange12Hour(LUNCH.start, LUNCH.end)
+      startTime: formatTime12Hour(computed.lunch.start),
+      endTime: formatTime12Hour(computed.lunch.end),
+      time: formatTimeRange12Hour(computed.lunch.start, computed.lunch.end)
     },
     grid: { days: gridDays, totalLaneRows: grid.totalLaneRows, collisions: grid.collisions },
     legend: buildLegend(rows, { teachers }),

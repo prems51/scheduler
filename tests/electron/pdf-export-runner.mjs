@@ -94,6 +94,23 @@ async function main() {
     out.sectionB = { error: String(error && error.message) }
   }
 
+  // 1b. The same section with custom timings 09:00 / 60 / 55 -> one page.
+  try {
+    db.prepare(
+      'UPDATE timetables SET start_time = ?, period_minutes = ?, lunch_minutes = ? WHERE id = ?'
+    ).run('09:00', 60, 55, seed.timetableId)
+    const customModel = modelOf('section', sections)
+    const r = await renderPdfFile(buildPrintHtml([customModel]), join(folder, 'section-b-custom.pdf'))
+    out.custom = { pages: r.pages, expected: 1, scales: r.scales, titles: r.titles, footerGaps: r.footerGaps, warnings: r.warnings, small: r.small }
+    process.stderr.write('[runner] custom timing ok\n')
+  } catch (error) {
+    out.custom = { error: String(error && error.message) }
+  } finally {
+    db.prepare(
+      'UPDATE timetables SET start_time = ?, period_minutes = ?, lunch_minutes = ? WHERE id = ?'
+    ).run('09:05', 55, 55, seed.timetableId)
+  }
+
   // 2. The stress section -> exactly one page.
   try {
     const stressModel = modelOf('section', stressSection)

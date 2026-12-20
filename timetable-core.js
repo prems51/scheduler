@@ -11,6 +11,8 @@
 
 import { randomUUID } from 'node:crypto'
 import { sectionLabel } from './desktop-shared/labels.js'
+import { DEFAULT_TIMING, computePeriods } from './src/shared/timing.js'
+import { getTimingForTimetable } from './src/main/timetableTiming.js'
 import {
   AVAILABILITY_TARGETS,
   cellKey,
@@ -179,7 +181,7 @@ export function checkConflicts(db, slot, teacherIds = [], ignoreSlotId = null, e
   if (start <= LUNCH_AFTER && end - 1 > LUNCH_AFTER) {
     problems.push(conflictProblem('lunch', 'This slot runs across the lunch break.'))
   }
-  if (end - 1 > 8) {
+  if (end - 1 > periodCountForSection(db, slot.section_id)) {
     problems.push(conflictProblem('range', 'This slot goes past the last period.'))
   }
 
@@ -602,6 +604,19 @@ export function mergePartners(db, slotId) {
 
 // ---------- timing requests (availability) ----------
 
+function periodCountForSection(db, sectionId) {
+  const row = db
+    .prepare(
+      `SELECT t.period_count AS period_count
+       FROM sections sec
+       JOIN timetables t ON t.id = sec.timetable_id
+       WHERE sec.id = ?`
+    )
+    .get(Number(sectionId))
+  const count = Number(row?.period_count)
+  return Number.isInteger(count) && count >= 5 && count <= 8 ? count : 8
+}
+
 function timetableIdOfSection(db, sectionId) {
   const row = db.prepare('SELECT timetable_id FROM sections WHERE id = ?').get(Number(sectionId))
   return row ? Number(row.timetable_id) : null
@@ -766,6 +781,13 @@ export function saveAvailability(db, timetableId, targetType, targetId, cells = 
   const timetable = Number(timetableId)
   const target = Number(targetId)
   const clean = normalizeCells(cells)
+  const periodCount = getTimingForTimetable(db, timetable).periodCount
+  const outside = clean.find((cell) => cell.period > periodCount)
+  if (outside) {
+    throw new Error(
+      `P${outside.period} is past the last period of this timetable (P${periodCount}).`
+    )
+  }
   const text = String(note ?? '').trim()
 
   const tx = db.transaction(() => {
@@ -857,9 +879,10 @@ export function availabilityMatrix(db, timetableId, targetType, targetId) {
     }
   }
 
+  const periodCount = getTimingForTimetable(db, timetable).periodCount
   const matrix = []
   for (let day = 1; day <= 6; day += 1) {
-    for (let period = 1; period <= 8; period += 1) {
+    for (let period = 1; period <= periodCount; period += 1) {
       const key = cellKey(day, period)
       matrix.push({
         day,
@@ -941,13 +964,19 @@ export function copyAvailability(db, timetableId, fromType, fromId, toType, toId
 
 /**
  * Periods whose overlap with [fromMinutes, toMinutes] is at least 50% of the
- * period, using the periods table (see desktop-shared/availability.js).
+ * period, computed from the timetable's own timing (never the legacy periods
+ * table). `timingOrTimetableId` can be a timing object, a timetable id, or
+ * omitted for the classic default timing.
  */
-export function periodsInRange(db, fromMinutes, toMinutes) {
-  const rows = db
-    .prepare('SELECT no, start_time, end_time FROM periods ORDER BY no')
-    .all()
-  return selectPeriodsForRange(rows, fromMinutes, toMinutes)
+export function periodsInRange(db, fromMinutes, toMinutes, timingOrTimetableId = null) {
+  let timing = timingOrTimetableId
+  if (timingOrTimetableId === null || timingOrTimetableId === undefined) {
+    timing = { ...DEFAULT_TIMING }
+  } else if (typeof timingOrTimetableId === 'number' || typeof timingOrTimetableId === 'string') {
+    timing = getTimingForTimetable(db, Number(timingOrTimetableId))
+  }
+  const { periods } = computePeriods(timing)
+  return selectPeriodsForRange(periods, fromMinutes, toMinutes)
 }
 
 /** Constraint level per teacher/venue for a day and period range (dropdowns). */
@@ -1308,7 +1337,7 @@ export function viewsSummary(db, timetableId) {
 }
 
 /** Free periods for a teacher or venue: handy extra, almost free to build. */
-export function freePeriods(busyRows) {
+export function freePeriods(busyRows, periodCount = 8) {
   const busy = new Set()
   for (const row of busyRows) {
     for (let period = row.start_period; period < row.start_period + row.span; period += 1) {
@@ -1317,7 +1346,7 @@ export function freePeriods(busyRows) {
   }
   const free = []
   for (let day = 1; day <= 5; day += 1) {
-    for (let period = 1; period <= 8; period += 1) {
+    for (let period = 1; period <= periodCount; period += 1) {
       if (!busy.has(`${day}-${period}`)) free.push({ day, period })
     }
   }
@@ -1341,7 +1370,9 @@ export function duplicateTimetable(db, timetableId, newTitle) {
 
   const source = db
     .prepare(
-      'SELECT id, title, effective_from, coordinator, convener FROM timetables WHERE id = ?'
+      `SELECT id, title, effective_from, coordinator, convener,
+              start_time, period_minutes, lunch_minutes, period_count
+       FROM timetables WHERE id = ?`
     )
     .get(sourceId)
   if (!source) throw new Error('That timetable no longer exists.')
@@ -1350,10 +1381,21 @@ export function duplicateTimetable(db, timetableId, newTitle) {
     const newId = Number(
       db
         .prepare(
-          `INSERT INTO timetables (title, effective_from, coordinator, convener)
-           VALUES (?, ?, ?, ?)`
+          `INSERT INTO timetables
+             (title, effective_from, coordinator, convener,
+              start_time, period_minutes, lunch_minutes, period_count)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(title, source.effective_from ?? null, source.coordinator ?? null, source.convener ?? null)
+        .run(
+          title,
+          source.effective_from ?? null,
+          source.coordinator ?? null,
+          source.convener ?? null,
+          source.start_time ?? DEFAULT_TIMING.startTime,
+          source.period_minutes ?? DEFAULT_TIMING.periodMinutes,
+          source.lunch_minutes ?? DEFAULT_TIMING.lunchMinutes,
+          source.period_count ?? DEFAULT_TIMING.periodCount
+        )
         .lastInsertRowid
     )
 
@@ -1516,7 +1558,11 @@ export function duplicateTimetable(db, timetableId, newTitle) {
 export function dashboardOverview(db, timetableId) {
   const id = Number(timetableId)
   const timetable = db
-    .prepare('SELECT id, title, effective_from, coordinator, convener FROM timetables WHERE id = ?')
+    .prepare(
+      `SELECT id, title, effective_from, coordinator, convener,
+              start_time, period_minutes, lunch_minutes, period_count
+       FROM timetables WHERE id = ?`
+    )
     .get(id)
   if (!timetable) throw new Error('That timetable no longer exists.')
 

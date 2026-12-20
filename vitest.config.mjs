@@ -7,7 +7,8 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   resolve: {
     alias: {
-      '@shared': fileURLToPath(new URL('./desktop-shared', import.meta.url))
+      '@shared': fileURLToPath(new URL('./desktop-shared', import.meta.url)),
+        '@timing': fileURLToPath(new URL('./src/shared', import.meta.url))
     }
   },
   plugins: [react()]

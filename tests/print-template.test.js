@@ -187,6 +187,15 @@ describe('buildPrintHtml — the section B sheet', () => {
     expect(doc).toContain('<td>RUG/VB</td>')
   })
 
+  it('keeps the lunch timing inside its column (wide lunch column, wrapping allowed)', () => {
+    const doc = html()
+    expect(doc).toContain('.grid thead th.lunch .time { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }')
+    const colgroup = /<colgroup>([\s\S]*?)<\/colgroup>/.exec(doc)[1]
+    expect(colgroup).toContain('<col style="width:5%">')
+    expect(colgroup).toContain('<col style="width:10%">')
+    expect(colgroup).toContain('<col span="4" style="width:10.63%">')
+  })
+
   it('prints the coordinator and convener line', () => {
     expect(html()).toContain(
       '<div class="sign"><span>Coordinator: Ms. Kanchan</span>' +

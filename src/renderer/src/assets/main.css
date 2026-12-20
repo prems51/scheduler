@@ -1161,6 +1161,8 @@ a.button {
   font-size: 0.55rem;
   font-weight: 400;
   color: #52606d;
+  line-height: 1.15;
+  white-space: nowrap;
 }
 
 .grid-day-name {
@@ -3267,4 +3269,89 @@ a.button {
 
 .toast-stack .toast-messages {
   overflow-wrap: anywhere;
+}
+
+/* ---------- Timetable timing settings (v3) ---------- */
+.timing-section {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid #d9e2ec;
+}
+
+.timing-section h3 {
+  margin: 0 0 4px;
+}
+
+.timing-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.timing-fields {
+  margin-bottom: 10px;
+}
+
+.timing-quick {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.timing-quick .segment {
+  padding: 2px 8px;
+  font-size: 0.72rem;
+}
+
+.field-error {
+  display: block;
+  margin-top: 4px;
+  color: #b42318;
+  font-size: 0.72rem;
+  line-height: 1.25;
+}
+
+.timing-preview {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: #f5f7f9;
+  border: 1px solid #d9e2ec;
+  border-radius: 6px;
+}
+
+.timing-preview-table {
+  width: 100%;
+  max-width: 320px;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+}
+
+.timing-preview-table th,
+.timing-preview-table td {
+  padding: 3px 6px;
+  border-bottom: 1px solid #e4e9ef;
+  text-align: left;
+}
+
+.timing-preview-table td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.timing-preview-lunch th,
+.timing-preview-lunch td {
+  color: #52606d;
+  font-style: italic;
+}
+
+.timing-preview-end {
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #102a43;
+}
+
+.timing-preview-empty {
+  margin-top: 8px;
 }

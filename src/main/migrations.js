@@ -12,7 +12,7 @@
 
 import { basename, dirname, extname, join } from 'node:path'
 
-export const LATEST_VERSION = 2
+export const LATEST_VERSION = 4
 
 /** Table reconstruction shared by the migration and readable on its own. */
 const SLOTS_TABLE_V1 = `
@@ -83,6 +83,39 @@ BEGIN
 END;
 `
 
+function timetableColumns(db) {
+  return db
+    .prepare('PRAGMA table_info(timetables)')
+    .all()
+    .map((column) => column.name)
+}
+
+/**
+ * Adds the v3 timing columns when they are missing. v4 calls this again so a
+ * database that was stamped v3 without the columns repairs itself on startup
+ * instead of failing later with "no such column: start_time".
+ */
+function ensureTimingColumns(db) {
+  const columns = timetableColumns(db)
+  if (!columns.includes('start_time')) {
+    db.exec(
+      `ALTER TABLE timetables ADD COLUMN start_time TEXT NOT NULL DEFAULT '09:05'
+         CHECK (start_time GLOB '[0-2][0-9]:[0-5][0-9]'
+           AND CAST(substr(start_time, 1, 2) AS INTEGER) * 60 + CAST(substr(start_time, 4, 2) AS INTEGER) BETWEEN 300 AND 840)`
+    )
+  }
+  if (!columns.includes('period_minutes')) {
+    db.exec(
+      'ALTER TABLE timetables ADD COLUMN period_minutes INTEGER NOT NULL DEFAULT 55 CHECK (period_minutes BETWEEN 30 AND 120)'
+    )
+  }
+  if (!columns.includes('lunch_minutes')) {
+    db.exec(
+      'ALTER TABLE timetables ADD COLUMN lunch_minutes INTEGER NOT NULL DEFAULT 55 CHECK (lunch_minutes BETWEEN 15 AND 120)'
+    )
+  }
+}
+
 /**
  * v1 — round-2 rules.
  *   batch TEXT ('B1'/'B2') -> batch_no INTEGER (1/2, NULL = whole section)
@@ -133,6 +166,37 @@ export const MIGRATIONS = [
         )
       }
       db.exec(AVAILABILITY_SQL)
+    }
+  },
+  {
+    version: 3,
+    name: 'per-timetable lecture timings',
+    up(db) {
+      // Existing timetables get the old values (09:05 / 55 / 55) so they look
+      // exactly as before. Slots, availability rows and the periods table stay
+      // untouched: everything is stored by period NUMBER (1 to 8).
+      //
+      // The clock times in the legacy periods table are NOT read anywhere after
+      // this migration; the app computes times per timetable with
+      // src/shared/timing.js.
+      //
+      // Note: duplicateTimetable() copies the timing fields to the copy.
+      ensureTimingColumns(db)
+    }
+  },
+  {
+    version: 4,
+    name: 'configurable period count (5 to 8) and timing column repair',
+    up(db) {
+      // Repair a database that reached v3 without the timing columns, then add
+      // the period count. Old timetables keep all 8 periods.
+      ensureTimingColumns(db)
+      const columns = timetableColumns(db)
+      if (!columns.includes('period_count')) {
+        db.exec(
+          'ALTER TABLE timetables ADD COLUMN period_count INTEGER NOT NULL DEFAULT 8 CHECK (period_count BETWEEN 5 AND 8)'
+        )
+      }
     }
   }
 ]

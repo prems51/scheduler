@@ -109,7 +109,10 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
    sneak in. */
 .grid th *, .grid td * { font-weight: 400; }
 .grid thead th, .grid thead th * { font-weight: bold; }
-.grid thead th .time { font-size: 7.5pt; }
+.grid thead th .time { font-size: 7.5pt; white-space: nowrap; }
+/* The lunch column is narrower than a period column: let its timing wrap
+   instead of overflowing past the cell border in the x direction. */
+.grid thead th.lunch .time { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 .grid tbody .day { font-weight: bold; }
 .grid tbody tr { height: var(--lane-min-height); }
 .grid td.act { background: #d9d9d9; }
@@ -223,8 +226,18 @@ function gridHtml(model) {
     })
   }
 
+  const periodCount = model.periodHeader.length
+  const afterLunch = Math.max(0, periodCount - LUNCH_AFTER)
+  // Give the LUNCH column enough width for its timing text so the header never
+  // overflows sideways; the period columns share the rest of the width.
+  const dayWidth = 5
+  const lunchWidth = 10
+  const periodWidth = ((100 - dayWidth - lunchWidth) / periodCount).toFixed(2).replace(/\.?0+$/, '')
+  const colgroup =
+    `<col style="width:${dayWidth}%"><col span="${Math.min(LUNCH_AFTER, periodCount)}" style="width:${periodWidth}%"><col style="width:${lunchWidth}%">` +
+    (afterLunch ? `<col span="${afterLunch}" style="width:${periodWidth}%">` : '')
   return `  <table class="grid">
-    <colgroup><col style="width:5%"><col span="4" style="width:11.25%"><col style="width:5%"><col span="4" style="width:11.25%"></colgroup>
+    <colgroup>${colgroup}</colgroup>
     <thead><tr>${headCells.join('')}</tr></thead>
     <tbody>
 ${rows.join('\n')}

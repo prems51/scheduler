@@ -26,7 +26,7 @@ npm.cmd run dist
 ```
 
 The installer is written to `dist/`, with a name such as
-`Timetable Manager Setup 0.1.0.exe`. The app and its runtime dependencies are
+`Timetable Manager Setup 1.0.1.exe`. The app and its runtime dependencies are
 packaged together; Node.js is not required on the computer where it is
 installed.
 
@@ -43,6 +43,27 @@ user-data directory; application logs are under `logs`.
 To move data to a new PC, copy a backup to that PC, install and launch the app,
 then open **Settings > Restore backup** and select the copied database backup.
 The app also makes a safety backup before restoring.
+
+## Version history
+
+### 1.0.0
+
+First stable release.
+
+- **Timetable setup:** create several timetables, add sections by semester, allocate subjects and faculty, and duplicate a timetable for a new term.
+- **Master timetable:** place lectures, tutorials, practicals and activities in a weekly grid. Support batches, parallel electives, merged lectures across sections, copy and paste, undo and redo, and conflict checks.
+- **Master data:** keep shared lists of teachers, subjects and venues.
+- **Constraints:** record "cannot" and "prefer not" timings for teachers, venues and sections, paint them on a grid, add requests by time, and view them as an overlay on the master timetable.
+- **Generated views:** view faculty and venue timetables, free periods, and requested unavailability.
+- **Export:** write section, faculty and venue sheets to Excel and PDF. Export single files, folders of files, or one combined workbook or PDF. Each printed sheet is one landscape A4 page with legend and signatures.
+- **Dashboard:** see totals, section fill, timetable health and quick links.
+- **Backup and restore:** restore a backup from Settings. The app makes a backup before a restore and before any database migration.
+
+### 1.0.1
+
+- **Dynamic lecture timings:** each timetable now has its own start time, lecture length, lunch length and period count (5 to 8 periods, with lunch between P4 and P5). A live preview shows the period times. The new times apply to the master timetable, constraints, generated views, PDF and Excel exports. Existing timetables keep the old timings after an automatic migration, with a backup made first.
+- **Delete timetable:** a Delete timetable button on Timetable Setup removes a timetable and all of its sections, allocations, classes and availability requests, after a confirmation prompt.
+- **PDF lunch timing:** the lunch column is wider and its timing text wraps, so it no longer overflows sideways in exported PDFs.
 
 ## Packaged-app test checklist
 

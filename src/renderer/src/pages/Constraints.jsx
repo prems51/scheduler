@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useActiveTimetable } from '../context/ActiveTimetableContext'
+import { useActiveTimetable, useTimetablePeriods } from '../context/ActiveTimetableContext'
 import { groupSectionsBySemester } from '../lib/sectionGroups'
 import {
   AVAILABILITY_DAY_LABELS,
@@ -15,13 +15,8 @@ import {
   presetPoints,
   rectangleCells
 } from '@shared/availability'
-import {
-  DAYS,
-  LUNCH,
-  LUNCH_AFTER,
-  PERIODS,
-  formatTimeRange12Hour
-} from '@shared/gridLayout'
+import { DAYS, LUNCH_AFTER } from '@shared/gridLayout'
+import { formatRangeSheet } from '@timing/timing.js'
 
 const TABS = [
   { value: 'teacher', label: 'Teachers' },
@@ -29,8 +24,6 @@ const TABS = [
   { value: 'section', label: 'Sections' }
 ]
 
-const BEFORE_LUNCH = PERIODS.filter((period) => period.no <= LUNCH_AFTER)
-const AFTER_LUNCH = PERIODS.filter((period) => period.no > LUNCH_AFTER)
 const HISTORY_LIMIT = 30
 
 const EMPTY_BY_TIME = {
@@ -80,6 +73,10 @@ function conflictingLectures(cells, matrix, target) {
 
 export default function Constraints() {
   const { activeTimetable, activeId, timetables, setActiveId } = useActiveTimetable()
+  const { periods, lunch } = useTimetablePeriods()
+  const beforeLunch = periods.filter((period) => period.no <= LUNCH_AFTER)
+  const afterLunch = periods.filter((period) => period.no > LUNCH_AFTER)
+  const lastPeriodNo = periods.length ? periods[periods.length - 1].no : 8
   const navigate = useNavigate()
 
   const [tab, setTab] = useState('teacher')
@@ -396,7 +393,7 @@ export default function Constraints() {
 
   function clearAll() {
     paintWith(
-      DAYS.flatMap((day) => PERIODS.map((period) => ({ day: day.value, period: period.no }))),
+      DAYS.flatMap((day) => periods.map((period) => ({ day: day.value, period: period.no }))),
       null
     )
     setTimeSummary('')
@@ -407,7 +404,7 @@ export default function Constraints() {
       days: byTime.days,
       from: byTime.from,
       to: byTime.to,
-      periodRows: PERIODS
+      periodRows: periods
     })
     setTimeSummary(result.summary)
     if (result.points.length) paintWith(result.points, byTime.level)
@@ -432,7 +429,7 @@ export default function Constraints() {
         if (key === 'ArrowLeft') {
           return { ...previous, period: Math.max(1, previous.period - 1) }
         }
-        return { ...previous, period: Math.min(8, previous.period + 1) }
+        return { ...previous, period: Math.min(lastPeriodNo, previous.period + 1) }
       })
       return
     }
@@ -717,7 +714,7 @@ export default function Constraints() {
                       key={preset.id}
                       type="button"
                       className="button button-secondary button-small"
-                      onClick={() => paintWith(presetPoints(preset.id), brush)}
+                      onClick={() => paintWith(presetPoints(preset.id, lastPeriodNo), brush)}
                     >
                       {preset.label}
                     </button>
@@ -789,11 +786,11 @@ export default function Constraints() {
                 <table className="sheet-grid availability-grid">
                   <colgroup>
                     <col className="sheet-col-day" />
-                    {BEFORE_LUNCH.map((period) => (
+                    {beforeLunch.map((period) => (
                       <col key={period.no} />
                     ))}
                     <col className="sheet-col-lunch" />
-                    {AFTER_LUNCH.map((period) => (
+                    {afterLunch.map((period) => (
                       <col key={period.no} />
                     ))}
                   </colgroup>
@@ -802,7 +799,7 @@ export default function Constraints() {
                       <th scope="col" className="grid-head-day">
                         DAY
                       </th>
-                      {BEFORE_LUNCH.map((period) => (
+                      {beforeLunch.map((period) => (
                         <th key={period.no} scope="col" className="grid-head-period">
                           <button
                             type="button"
@@ -811,18 +808,16 @@ export default function Constraints() {
                             onClick={() => paintWith(periodCells(period.no), brush)}
                           >
                             <span className="grid-period-label">P{period.no}</span>
-                            <span className="grid-period-time">
-                              {formatTimeRange12Hour(period.start, period.end)}
-                            </span>
+                            <span className="grid-period-time">{formatRangeSheet(period)}</span>
                           </button>
                         </th>
                       ))}
                       <th
                         scope="col"
                         className="grid-head-lunch"
-                        aria-label={`LUNCH ${formatTimeRange12Hour(LUNCH.start, LUNCH.end)}`}
+                        aria-label={`LUNCH ${formatRangeSheet(lunch)}`}
                       />
-                      {AFTER_LUNCH.map((period) => (
+                      {afterLunch.map((period) => (
                         <th key={period.no} scope="col" className="grid-head-period">
                           <button
                             type="button"
@@ -831,9 +826,7 @@ export default function Constraints() {
                             onClick={() => paintWith(periodCells(period.no), brush)}
                           >
                             <span className="grid-period-label">P{period.no}</span>
-                            <span className="grid-period-time">
-                              {formatTimeRange12Hour(period.start, period.end)}
-                            </span>
+                            <span className="grid-period-time">{formatRangeSheet(period)}</span>
                           </button>
                         </th>
                       ))}
@@ -847,12 +840,12 @@ export default function Constraints() {
                             type="button"
                             className="availability-day-button"
                             title={`Paint all of ${day.label}`}
-                            onClick={() => paintWith(dayCells(day.value), brush)}
+                            onClick={() => paintWith(dayCells(day.value, lastPeriodNo), brush)}
                           >
                             {day.label}
                           </button>
                         </th>
-                        {BEFORE_LUNCH.map((period) => (
+                        {beforeLunch.map((period) => (
                           <AvailabilityCell
                             key={`${day.value}-${period.no}`}
                             day={day.value}
@@ -867,7 +860,7 @@ export default function Constraints() {
                         <td className="grid-lunch">
                           <span className="grid-lunch-label">LUNCH</span>
                         </td>
-                        {AFTER_LUNCH.map((period) => (
+                        {afterLunch.map((period) => (
                           <AvailabilityCell
                             key={`${day.value}-${period.no}`}
                             day={day.value}

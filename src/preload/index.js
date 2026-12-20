@@ -31,6 +31,7 @@ const api = {
 
   timetables: {
     list: () => invoke('timetables:list'),
+    get: (id) => invoke('timetables:get', id),
     save: (timetable) => invoke('timetables:save', timetable),
     delete: (id) => invoke('timetables:delete', id),
     validate: (id) => invoke('timetable:validate', id),

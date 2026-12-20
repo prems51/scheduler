@@ -11,6 +11,7 @@ import {
   timeToMinutes
 } from '../desktop-shared/availability.js'
 import { PERIODS } from '../desktop-shared/gridLayout.js'
+import { computePeriods } from '../src/shared/timing.js'
 
 // The real period grid, in the shape the periods table returns.
 const PERIOD_ROWS = PERIODS.map((period) => ({
@@ -122,5 +123,30 @@ describe('periodsInRange / applyRequestByTime', () => {
     })
     expect(result.periods).toEqual([])
     expect(result.summary).toBe('No period overlaps 12:45–13:40.')
+  })
+
+  it('uses the timetable period rows for custom timings (09:00 / 60 / 55)', () => {
+    const customRows = computePeriods({
+      startTime: '09:00',
+      periodMinutes: 60,
+      lunchMinutes: 55
+    }).periods
+    const morning = applyRequestByTime({
+      days: [1, 2],
+      from: '09:00',
+      to: '11:00',
+      periodRows: customRows
+    })
+    expect(morning.periods).toEqual([1, 2])
+    expect(morning.summary).toBe('Mon, Tue: P1, P2 (09:00–11:00)')
+
+    const lunch = applyRequestByTime({
+      days: [1],
+      from: '13:00',
+      to: '13:55',
+      periodRows: customRows
+    })
+    expect(lunch.periods).toEqual([])
+    expect(lunch.summary).toBe('No period overlaps 13:00–13:55.')
   })
 })

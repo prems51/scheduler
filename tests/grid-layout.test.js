@@ -281,6 +281,21 @@ describe('grid layout — lane and span rules', () => {
     expect(cellAt(guarded, 4, 4, 'BCS551')).toMatchObject({ colSpan: 1 })
   })
 
+  it('builds a 6-period grid with 6 columns per day and clamps slots past P6', () => {
+    const grid = buildGrid(
+      [
+        fakeSlot({ id: 1, day: 1, start_period: 5, span: 2, subject_code: 'BCS501' }),
+        fakeSlot({ id: 2, day: 1, start_period: 7, span: 1, subject_code: 'BCS502' })
+      ],
+      { periodCount: 6 }
+    )
+    expect(grid.periodCount).toBe(6)
+    expect(grid.days[0].rows[0]).toHaveLength(6)
+    expect(columnsFor({ start_period: 5, span: 2 }, 6)).toEqual({ start: 5, span: 2 })
+    expect(columnsFor({ start_period: 6, span: 2 }, 6)).toEqual({ start: 6, span: 1 })
+    expect(columnsFor({ start_period: 7, span: 1 }, 6)).toEqual({ start: 6, span: 1 })
+  })
+
   it('formats the three cell shapes the PDF uses', () => {
     expect(slotLines(fakeSlot({ kind: 'L', teacher_codes: 'VB/RUG', venue_code: 'B-321' }))).toEqual([
       'BCS501 (L)',

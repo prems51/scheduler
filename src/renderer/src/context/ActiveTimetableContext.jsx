@@ -1,8 +1,15 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import {
+  DEFAULT_TIMING,
+  computePeriods,
+  timingFromTimetable
+} from '@timing/timing.js'
 
 const STORAGE_KEY = 'timetable-manager:active-timetable-id'
 
 const ActiveTimetableContext = createContext(null)
+
+const DEFAULT_TABLE = computePeriods(DEFAULT_TIMING)
 
 export function ActiveTimetableProvider({ children }) {
   const [timetables, setTimetables] = useState([])
@@ -47,6 +54,19 @@ export function ActiveTimetableProvider({ children }) {
 
   const activeTimetable = timetables.find((timetable) => timetable.id === activeId) || null
 
+  const activeTiming = useMemo(
+    () => (activeTimetable ? timingFromTimetable(activeTimetable.timing ?? activeTimetable) : { ...DEFAULT_TIMING }),
+    [activeTimetable]
+  )
+
+  const activePeriods = useMemo(() => {
+    if (!activeTimetable?.periods || !activeTimetable?.lunch) {
+      const computed = computePeriods(activeTiming)
+      return { periods: computed.periods, lunch: computed.lunch }
+    }
+    return { periods: activeTimetable.periods, lunch: activeTimetable.lunch }
+  }, [activeTimetable, activeTiming])
+
   const value = {
     timetables,
     activeTimetable,
@@ -54,7 +74,10 @@ export function ActiveTimetableProvider({ children }) {
     setActiveId,
     refreshTimetables,
     loading,
-    error
+    error,
+    timing: activeTiming,
+    periods: activePeriods.periods,
+    lunch: activePeriods.lunch
   }
 
   return <ActiveTimetableContext.Provider value={value}>{children}</ActiveTimetableContext.Provider>
@@ -66,4 +89,23 @@ export function useActiveTimetable() {
     throw new Error('useActiveTimetable must be used inside ActiveTimetableProvider')
   }
   return context
+}
+
+/** Timing, periods and lunch of the ACTIVE timetable (defaults when none). */
+export function useTimetablePeriods() {
+  // Tolerate a component rendered outside the provider (render tests): it gets
+  // the classic default timing instead of throwing.
+  const context = useContext(ActiveTimetableContext)
+  if (!context) {
+    return {
+      timing: { ...DEFAULT_TIMING },
+      periods: DEFAULT_TABLE.periods,
+      lunch: DEFAULT_TABLE.lunch
+    }
+  }
+  return {
+    timing: context.timing ?? { ...DEFAULT_TIMING },
+    periods: context.periods ?? DEFAULT_TABLE.periods,
+    lunch: context.lunch ?? DEFAULT_TABLE.lunch
+  }
 }

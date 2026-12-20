@@ -9,6 +9,7 @@ import DuplicateTimetableDialog from './timetableSetup/DuplicateTimetableDialog'
 import LegendPreview from './timetableSetup/LegendPreview'
 import { useToast } from '../context/ToastContext'
 import { groupSectionsBySemester } from '../lib/sectionGroups'
+import { DEFAULT_TIMING, timingFromTimetable, timingSummary, computePeriods } from '@timing/timing.js'
 
 const COLLAPSE_KEY = 'timetable-manager:collapsed-semesters'
 
@@ -22,7 +23,7 @@ function readCollapsed() {
 }
 
 export default function TimetableSetup() {
-  const { timetables, activeTimetable, activeId, setActiveId, refreshTimetables } = useActiveTimetable()
+  const { timetables, activeTimetable, activeId, setActiveId, refreshTimetables, timing } = useActiveTimetable()
   const { notify } = useToast()
 
   const [venues, setVenues] = useState([])
@@ -46,6 +47,9 @@ export default function TimetableSetup() {
   const [deleteAllocation, setDeleteAllocation] = useState(null)
   const [deleteAllocationBusy, setDeleteAllocationBusy] = useState(false)
   const [deleteAllocationError, setDeleteAllocationError] = useState('')
+  const [deleteTimetable, setDeleteTimetable] = useState(null)
+  const [deleteTimetableBusy, setDeleteTimetableBusy] = useState(false)
+  const [deleteTimetableError, setDeleteTimetableError] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -143,6 +147,15 @@ export default function TimetableSetup() {
     setActiveId(timetable.id)
   }
 
+  const previousTiming =
+    timetables.length > 0
+      ? timingFromTimetable(
+          timetables[timetables.length - 1].timing ?? timetables[timetables.length - 1]
+        )
+      : DEFAULT_TIMING
+  const activePeriods = computePeriods(timing ?? DEFAULT_TIMING).periods
+  const activeDayEnd = activePeriods[activePeriods.length - 1].end
+
   async function handleTimetableDuplicated(result) {
     setDuplicateOpen(false)
     await refreshTimetables()
@@ -151,6 +164,26 @@ export default function TimetableSetup() {
     notify('success', 'Timetable duplicated', [
       `${result.timetable.title} · ${counts.sections} section(s), ${counts.slots} class(es), ${counts.availability} request(s) copied.`
     ])
+  }
+
+  async function confirmDeleteTimetable() {
+    setDeleteTimetableBusy(true)
+    setDeleteTimetableError('')
+    const response = await window.api.timetables.delete(deleteTimetable.id)
+    setDeleteTimetableBusy(false)
+    if (!response.ok) {
+      setDeleteTimetableError(response.error)
+      return
+    }
+    const title = deleteTimetable.title
+    setDeleteTimetable(null)
+    setSections([])
+    setSelectedSectionId(null)
+    setAllocations([])
+    setTimetableDialog(null)
+    setDuplicateOpen(false)
+    await refreshTimetables()
+    notify('success', 'Timetable deleted', [`"${title}" and all its sections, classes and requests were deleted.`])
   }
 
   async function handleSectionSaved(section) {
@@ -211,6 +244,7 @@ export default function TimetableSetup() {
             onChange={(event) => setActiveId(Number(event.target.value))}
             disabled={timetables.length === 0}
             aria-label="Active timetable"
+            title={activeTimetable ? timingSummary(timing ?? DEFAULT_TIMING) : undefined}
           >
             {timetables.length === 0 && <option value="">No timetable yet</option>}
             {timetables.map((timetable) => (
@@ -240,13 +274,31 @@ export default function TimetableSetup() {
         >
           Duplicate
         </button>
+        <button
+          type="button"
+          className="button button-danger-outline"
+          onClick={() => {
+            setDeleteTimetableError('')
+            setDeleteTimetable(activeTimetable)
+          }}
+          disabled={!activeTimetable}
+          title="Delete this timetable and all of its data"
+        >
+          Delete timetable
+        </button>
       </div>
 
       {activeTimetable && (
-        <p className="muted small setup-details">
-          {activeTimetable.effective_from ? `w.e.f. ${activeTimetable.effective_from} · ` : ''}
-          Coordinator: {activeTimetable.coordinator || '—'} · Convener: {activeTimetable.convener || '—'}
-        </p>
+        <>
+          <p className="muted small setup-details">
+            {activeTimetable.effective_from ? `w.e.f. ${activeTimetable.effective_from} · ` : ''}
+            Coordinator: {activeTimetable.coordinator || '—'} · Convener: {activeTimetable.convener || '—'}
+          </p>
+          <p className="muted small setup-details setup-timing-summary">
+            Timings: {timingSummary(timing ?? DEFAULT_TIMING)} · Lunch{' '}
+            {(timing ?? DEFAULT_TIMING).lunchMinutes} min · Day ends at {activeDayEnd}
+          </p>
+        </>
       )}
 
       {error && <p className="form-error">{error}</p>}
@@ -490,6 +542,7 @@ export default function TimetableSetup() {
       {timetableDialog && (
         <TimetableFormDialog
           timetable={timetableDialog === 'edit' ? activeTimetable : null}
+          defaultTiming={previousTiming}
           onClose={() => setTimetableDialog(null)}
           onSaved={handleTimetableSaved}
         />
@@ -536,6 +589,18 @@ export default function TimetableSetup() {
             await loadAllocations()
             await loadSections(selectedSection.id)
           }}
+        />
+      )}
+
+      {deleteTimetable && (
+        <ConfirmDialog
+          title="Delete timetable"
+          message={`Delete "${deleteTimetable.title}"? This also deletes all its sections, classes, allocations and availability requests. This cannot be undone.`}
+          confirmLabel="Delete timetable"
+          busy={deleteTimetableBusy}
+          error={deleteTimetableError}
+          onCancel={() => setDeleteTimetable(null)}
+          onConfirm={confirmDeleteTimetable}
         />
       )}
 

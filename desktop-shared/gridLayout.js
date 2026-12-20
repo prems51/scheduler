@@ -7,46 +7,35 @@
 // class lanes, so the class and the activity are both visible.
 
 import { batchLabel, sectionCodeLabel } from './labels.js'
+import {
+  DEFAULT_TIMING,
+  LUNCH_AFTER,
+  computePeriods,
+  formatTime12Hour as formatTime12HourShared,
+  formatTimeRange12Hour as formatTimeRange12HourShared
+} from '../src/shared/timing.js'
 
-export const LUNCH_AFTER = 4
+export { LUNCH_AFTER }
 
-export const PERIODS = [
-  { no: 1, start: '09:05', end: '10:00' },
-  { no: 2, start: '10:00', end: '10:55' },
-  { no: 3, start: '10:55', end: '11:50' },
-  { no: 4, start: '11:50', end: '12:45' },
-  { no: 5, start: '13:40', end: '14:35' },
-  { no: 6, start: '14:35', end: '15:30' },
-  { no: 7, start: '15:30', end: '16:25' },
-  { no: 8, start: '16:25', end: '17:20' }
-]
+// Default-shape constants kept for callers that only need the fixed grid
+// (8 period columns, lunch after P4). Real clock times come from the active
+// timetable through src/shared/timing.js.
+const DEFAULT_TABLE = computePeriods(DEFAULT_TIMING)
 
-export const LUNCH = { start: '12:45', end: '13:40' }
+export const PERIODS = DEFAULT_TABLE.periods.map((period) => ({
+  no: period.no,
+  start: period.start,
+  end: period.end
+}))
+
+export const LUNCH = { start: DEFAULT_TABLE.lunch.start, end: DEFAULT_TABLE.lunch.end }
 
 export function formatTime12Hour(value) {
-  const match = /^(\d{1,2}):([0-5]\d)$/.exec(String(value))
-  if (!match) throw new RangeError(`Invalid time "${value}". Expected HH:MM.`)
-
-  const hour = Number(match[1])
-  const minute = Number(match[2])
-  if (hour > 23) throw new RangeError(`Invalid time "${value}". Expected HH:MM.`)
-
-  const suffix = hour < 12 ? 'AM' : 'PM'
-  const hour12 = hour % 12 || 12
-  return `${hour12}:${String(minute).padStart(2, '0')} ${suffix}`
+  return formatTime12HourShared(value)
 }
 
 export function formatTimeRange12Hour(start, end) {
-  const formattedStart = formatTime12Hour(start)
-  const formattedEnd = formatTime12Hour(end)
-  const startSuffix = formattedStart.slice(-2)
-  const endSuffix = formattedEnd.slice(-2)
-  const startClock = formattedStart.slice(0, -3)
-  const endClock = formattedEnd.slice(0, -3)
-
-  return startSuffix === endSuffix
-    ? `${startClock}–${endClock} ${endSuffix}`
-    : `${formattedStart}–${formattedEnd}`
+  return formatTimeRange12HourShared(start, end)
 }
 
 export const DAYS = [
@@ -64,9 +53,18 @@ export const DAY_LABELS = Object.fromEntries(DAYS.map((day) => [day.value, day.l
 export const MIN_LANES = 2
 
 const PERIOD_COUNT = PERIODS.length
+const MIN_PERIOD_COUNT = 5
 
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max)
+}
+
+/** 5..8 is supported; anything else falls back to the classic 8 columns. */
+function normalizePeriodCount(value) {
+  const count = Math.trunc(Number(value))
+  return Number.isFinite(count) && count >= MIN_PERIOD_COUNT && count <= PERIOD_COUNT
+    ? count
+    : PERIOD_COUNT
 }
 
 function toWholeNumber(value, fallback) {
@@ -89,20 +87,21 @@ function isParallel(slot) {
 
 /**
  * Period column of a slot, limited so it can never run into the lunch column
- * and never past P8. The backend rejects those slots; this keeps the table
- * valid if old data ever slips through.
+ * and never past the last period of this timetable. The backend rejects those
+ * slots; this keeps the table valid if old data ever slips through.
  */
-export function columnsFor(slot) {
-  const start = clamp(toWholeNumber(slot.start_period, 1), 1, PERIOD_COUNT)
-  const lastColumn = start <= LUNCH_AFTER ? LUNCH_AFTER : PERIOD_COUNT
+export function columnsFor(slot, periodCount = PERIOD_COUNT) {
+  const count = normalizePeriodCount(periodCount)
+  const start = clamp(toWholeNumber(slot.start_period, 1), 1, count)
+  const lastColumn = start <= LUNCH_AFTER ? LUNCH_AFTER : count
   const span = clamp(toWholeNumber(slot.span, 1), 1, lastColumn - start + 1)
   return { start, span }
 }
 
 /** True when two slots share at least one period column of the same day. */
-export function rangesOverlap(a, b) {
-  const left = columnsFor(a)
-  const right = columnsFor(b)
+export function rangesOverlap(a, b, periodCount = PERIOD_COUNT) {
+  const left = columnsFor(a, periodCount)
+  const right = columnsFor(b, periodCount)
   return left.start < right.start + right.span && right.start < left.start + left.span
 }
 
@@ -110,9 +109,9 @@ function preferredLane(slot) {
   return hasBatch(slot) ? toWholeNumber(slot.batch_no, 1) - 1 : null
 }
 
-function compareSlots(a, b) {
-  const columnsA = columnsFor(a)
-  const columnsB = columnsFor(b)
+function compareSlots(a, b, periodCount = PERIOD_COUNT) {
+  const columnsA = columnsFor(a, periodCount)
+  const columnsB = columnsFor(b, periodCount)
   if (columnsA.start !== columnsB.start) return columnsA.start - columnsB.start
 
   // Batch 1 before batch 2 before batch 3, so the preferred lane is claimed first.
@@ -140,14 +139,14 @@ function occupy(occupied, lane, laneSpan, start, span) {
 }
 
 /** Busiest period of the class slots decides how many class lanes the day needs. */
-function classLaneCountFor(classes, overlapped) {
+function classLaneCountFor(classes, overlapped, periodCount = PERIOD_COUNT) {
   let busiest = 0
-  for (let period = 1; period <= PERIOD_COUNT; period += 1) {
+  for (let period = 1; period <= periodCount; period += 1) {
     let active = 0
     for (const slot of classes) {
       // A whole-section class that touches nothing renders across all lanes.
       if (!isParallel(slot) && !overlapped.get(slot)) continue
-      const { start, span } = columnsFor(slot)
+      const { start, span } = columnsFor(slot, periodCount)
       if (period >= start && period < start + span) active += 1
     }
     if (active > busiest) busiest = active
@@ -167,7 +166,7 @@ function classLaneCountFor(classes, overlapped) {
  *
  * The returned placements guarantee rectangles that never overlap.
  */
-function planDay(daySlots, minLanes) {
+function planDay(daySlots, minLanes, periodCount = PERIOD_COUNT) {
   const classes = daySlots.filter((slot) => !isActivitySlot(slot))
   const activities = daySlots.filter((slot) => isActivitySlot(slot))
 
@@ -175,23 +174,23 @@ function planDay(daySlots, minLanes) {
   for (const slot of classes) {
     classOverlapped.set(
       slot,
-      classes.some((other) => other !== slot && rangesOverlap(other, slot))
+      classes.some((other) => other !== slot && rangesOverlap(other, slot, periodCount))
     )
   }
-  const classLanes = Math.max(minLanes, classLaneCountFor(classes, classOverlapped))
+  const classLanes = Math.max(minLanes, classLaneCountFor(classes, classOverlapped, periodCount))
 
   const isolated = activities.filter(
     (activity) =>
-      !classes.some((slot) => rangesOverlap(slot, activity)) &&
-      !activities.some((other) => other !== activity && rangesOverlap(other, activity))
+      !classes.some((slot) => rangesOverlap(slot, activity, periodCount)) &&
+      !activities.some((other) => other !== activity && rangesOverlap(other, activity, periodCount))
   )
   const stacked = activities.filter((activity) => !isolated.includes(activity))
 
   // One lane per concurrent stacked activity, deepest lane last.
   const activityLanes = []
   const activityLaneOf = new Map()
-  for (const activity of [...stacked].sort(compareSlots)) {
-    const { start, span } = columnsFor(activity)
+  for (const activity of [...stacked].sort((a, b) => compareSlots(a, b, periodCount))) {
+    const { start, span } = columnsFor(activity, periodCount)
     let lane = activityLanes.findIndex((taken) => {
       for (let period = start; period < start + span; period += 1) {
         if (taken.has(period)) return false
@@ -212,9 +211,9 @@ function planDay(daySlots, minLanes) {
   const occupied = Array.from({ length: classLanes }, () => new Set())
   const placements = new Map()
 
-  for (const slot of [...classes].sort(compareSlots)) {
-    const { start, span } = columnsFor(slot)
-    const touchedByActivity = activities.some((activity) => rangesOverlap(activity, slot))
+  for (const slot of [...classes].sort((a, b) => compareSlots(a, b, periodCount))) {
+    const { start, span } = columnsFor(slot, periodCount)
+    const touchedByActivity = activities.some((activity) => rangesOverlap(activity, slot, periodCount))
 
     if (!isParallel(slot) && !classOverlapped.get(slot)) {
       // Nothing touches it: the old full-height cell. Only an activity lane
@@ -256,17 +255,18 @@ function planDay(daySlots, minLanes) {
  */
 export function buildGrid(slots = [], options = {}) {
   const minLanes = Math.max(1, toWholeNumber(options.minLanes, MIN_LANES))
+  const periodCount = normalizePeriodCount(options.periodCount)
   const collisions = []
   const days = []
   let totalLaneRows = 0
 
   for (const day of DAYS) {
     const daySlots = slots.filter((slot) => toWholeNumber(slot.day, 0) === day.value)
-    const { laneCount, placements } = planDay(daySlots, minLanes)
-    const rows = Array.from({ length: laneCount }, () => Array(PERIOD_COUNT).fill(null))
+    const { laneCount, placements } = planDay(daySlots, minLanes, periodCount)
+    const rows = Array.from({ length: laneCount }, () => Array(periodCount).fill(null))
 
-    for (const slot of [...daySlots].sort(compareSlots)) {
-      const { start, span } = columnsFor(slot)
+    for (const slot of [...daySlots].sort((a, b) => compareSlots(a, b, periodCount))) {
+      const { start, span } = columnsFor(slot, periodCount)
       const placement = placements.get(slot) || { lane: 0, laneSpan: laneCount }
       const lane = clamp(placement.lane, 0, laneCount - 1)
       const laneSpan = clamp(placement.laneSpan, 1, laneCount - lane)
@@ -295,7 +295,7 @@ export function buildGrid(slots = [], options = {}) {
     }
 
     for (let row = 0; row < laneCount; row += 1) {
-      for (let column = 0; column < PERIOD_COUNT; column += 1) {
+      for (let column = 0; column < periodCount; column += 1) {
         if (!rows[row][column]) rows[row][column] = { type: 'empty' }
       }
     }
@@ -304,7 +304,7 @@ export function buildGrid(slots = [], options = {}) {
     days.push({ day: day.value, label: day.label, laneCount, rows })
   }
 
-  return { days, totalLaneRows, collisions }
+  return { days, totalLaneRows, collisions, periodCount }
 }
 
 /** The slot anchor covering one day/period, or null for an empty cell. */

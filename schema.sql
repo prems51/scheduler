@@ -20,7 +20,11 @@ CREATE TABLE IF NOT EXISTS venues (
   kind  TEXT NOT NULL DEFAULT 'classroom' CHECK (kind IN ('classroom','lab'))
 );
 
--- Fixed period grid. Lunch sits between period 4 and 5 and is not a period.
+-- LEGACY period grid. Slots and availability are stored by period NUMBER (1-8)
+-- and lunch stays between P4 and P5. Since v3 the clock times below are NOT
+-- read anywhere: each timetable owns start_time / period_minutes / lunch_minutes
+-- and the app computes the times with shared/timing.js. Kept only so old
+-- databases and the slots.start_period foreign key keep working.
 CREATE TABLE IF NOT EXISTS periods (
   no          INTEGER PRIMARY KEY,
   start_time  TEXT NOT NULL,
@@ -37,7 +41,14 @@ CREATE TABLE IF NOT EXISTS timetables (
   title           TEXT NOT NULL,       -- Students Timetable 2026-27 (Odd Semester)
   effective_from  TEXT,                -- w.e.f. 2026-07-14
   coordinator     TEXT,                -- Ms. Kanchan
-  convener        TEXT                 -- Dr. Lalit Mohan Trivedi
+  convener        TEXT,                -- Dr. Lalit Mohan Trivedi
+  -- Per-timetable lecture timings (v3) and period count 5-8 (v4). Defaults keep old timetables unchanged.
+  start_time      TEXT NOT NULL DEFAULT '09:05'
+    CHECK (start_time GLOB '[0-2][0-9]:[0-5][0-9]'
+      AND CAST(substr(start_time, 1, 2) AS INTEGER) * 60 + CAST(substr(start_time, 4, 2) AS INTEGER) BETWEEN 300 AND 840),
+  period_minutes  INTEGER NOT NULL DEFAULT 55 CHECK (period_minutes BETWEEN 30 AND 120),
+  lunch_minutes   INTEGER NOT NULL DEFAULT 55 CHECK (lunch_minutes BETWEEN 15 AND 120),
+  period_count    INTEGER NOT NULL DEFAULT 8 CHECK (period_count BETWEEN 5 AND 8)
 );
 
 CREATE TABLE IF NOT EXISTS sections (

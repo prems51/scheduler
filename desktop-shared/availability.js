@@ -22,7 +22,7 @@ export const PERIOD_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8]
 /** Presets offered by the toolbar. They paint with the active brush. */
 export const AVAILABILITY_PRESETS = [
   { id: 'mornings', label: 'All mornings (P1–P4)' },
-  { id: 'afternoons', label: 'All afternoons (P5–P8)' },
+  { id: 'afternoons', label: 'All afternoons (P5 onwards)' },
   { id: 'first', label: 'First period every day' },
   { id: 'last', label: 'Last period every day' },
   { id: 'saturday', label: 'Saturday' },
@@ -103,8 +103,11 @@ export function rectangleCells(from, to) {
   return points
 }
 
-export function dayCells(day) {
-  return PERIOD_NUMBERS.map((period) => ({ day: Number(day), period }))
+export function dayCells(day, periodCount = 8) {
+  return PERIOD_NUMBERS.filter((period) => period <= periodCount).map((period) => ({
+    day: Number(day),
+    period
+  }))
 }
 
 export function periodCells(period) {
@@ -112,18 +115,19 @@ export function periodCells(period) {
 }
 
 /** Points for one of AVAILABILITY_PRESETS (invalid ids return []). */
-export function presetPoints(presetId) {
+export function presetPoints(presetId, periodCount = 8) {
+  const afterLunch = PERIOD_NUMBERS.filter((period) => period > 4 && period <= periodCount)
   const id = String(presetId ?? '')
   if (id === 'mornings') {
     return DAY_NUMBERS.flatMap((day) => [1, 2, 3, 4].map((period) => ({ day, period })))
   }
   if (id === 'afternoons') {
-    return DAY_NUMBERS.flatMap((day) => [5, 6, 7, 8].map((period) => ({ day, period })))
+    return DAY_NUMBERS.flatMap((day) => afterLunch.map((period) => ({ day, period })))
   }
   if (id === 'first') return DAY_NUMBERS.map((day) => ({ day, period: 1 }))
-  if (id === 'last') return DAY_NUMBERS.map((day) => ({ day, period: 8 }))
-  if (id === 'saturday') return dayCells(6)
-  if (id === 'friday-afternoon') return [5, 6, 7, 8].map((period) => ({ day: 5, period }))
+  if (id === 'last') return DAY_NUMBERS.map((day) => ({ day, period: periodCount }))
+  if (id === 'saturday') return dayCells(6, periodCount)
+  if (id === 'friday-afternoon') return afterLunch.map((period) => ({ day: 5, period }))
   return []
 }
 
@@ -153,7 +157,7 @@ export function formatPeriodList(periods = []) {
     .join(', ')
 }
 
-/** 545 or '09:05' -> 545 minutes past midnight. */
+/** 545 or '09:05' (HH:MM) -> 545 minutes past midnight. */
 export function timeToMinutes(value) {
   if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value)
   const match = /^(\d{1,2}):([0-5]\d)$/.exec(String(value ?? '').trim())
@@ -193,7 +197,7 @@ export function selectPeriodsForRange(periodRows = [], fromMinutes, toMinutes) {
 
 /**
  * The "Add a request by time" form: days x periods, plus the sentence the page
- * shows back to the professor (e.g. "Mon, Tue: P1, P2 (09:05–10:55)").
+ * shows back to the professor (e.g. "Mon, Tue: P1, P2 (start–end)").
  */
 export function applyRequestByTime({ days = [], from = null, to = null, periodRows = [] } = {}) {
   const dayNumbers = [...new Set((days ?? []).map(Number))]

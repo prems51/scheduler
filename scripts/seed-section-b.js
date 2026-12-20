@@ -6,6 +6,7 @@
 // could not be read reliably - verify Mon/Tue P7-8 SUPER-30 against the original PDF.
 
 import timetableCore from '../timetable-core.js'
+import { DEFAULT_TIMING } from '../src/shared/timing.js'
 
 const TIMETABLE = {
   title: 'Students Timetable 2026-27 (Odd Semester)',
@@ -144,11 +145,18 @@ function seedSectionB(db) {
   const insert = (sql, ...params) => Number(db.prepare(sql).run(...params).lastInsertRowid)
 
   const timetableId = insert(
-    'INSERT INTO timetables (title, effective_from, coordinator, convener) VALUES (?, ?, ?, ?)',
+    `INSERT INTO timetables
+       (title, effective_from, coordinator, convener,
+        start_time, period_minutes, lunch_minutes, period_count)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     TIMETABLE.title,
     TIMETABLE.effective_from,
     TIMETABLE.coordinator,
-    TIMETABLE.convener
+    TIMETABLE.convener,
+    DEFAULT_TIMING.startTime,
+    DEFAULT_TIMING.periodMinutes,
+    DEFAULT_TIMING.lunchMinutes,
+    DEFAULT_TIMING.periodCount
   )
 
   const venueIds = {}

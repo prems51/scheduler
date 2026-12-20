@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { useActiveTimetable } from '../context/ActiveTimetableContext'
+import { useActiveTimetable, useTimetablePeriods } from '../context/ActiveTimetableContext'
 import TimetableGrid from '../components/TimetableGrid'
 import ConfirmDialog from '../components/ConfirmDialog'
 import Toast from '../components/Toast'
@@ -15,7 +15,7 @@ import {
   contextMenuItems,
   lectureDraftFor
 } from '../lib/cellActions'
-import { DAYS, DAY_LABELS, PERIODS, buildGrid, slotCellAt } from '@shared/gridLayout'
+import { DAYS, DAY_LABELS, buildGrid, slotCellAt } from '@shared/gridLayout'
 import { buildLegend } from '@shared/legend'
 import {
   commitRedo,
@@ -47,6 +47,8 @@ function formatDate(value) {
 
 export default function MasterTimetable() {
   const { activeTimetable, activeId } = useActiveTimetable()
+  const { timing } = useTimetablePeriods()
+  const periodCount = Number(timing?.periodCount ?? 8)
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -57,9 +59,9 @@ export default function MasterTimetable() {
     const day = Number(state?.day)
     const period = Number(state?.period)
     if (!Number.isInteger(sectionId) || sectionId <= 0) return null
-    if (!(day >= 1 && day <= 6) || !(period >= 1 && period <= 8)) return null
+    if (!(day >= 1 && day <= 6) || !(period >= 1 && period <= periodCount)) return null
     return { sectionId, day, period }
-  }, [location.state])
+  }, [location.state, periodCount])
   const appliedJumpRef = useRef(null)
 
   const [teachers, setTeachers] = useState([])
@@ -241,7 +243,7 @@ export default function MasterTimetable() {
     [sections, selectedSectionId]
   )
 
-  const grid = useMemo(() => buildGrid(slots), [slots])
+  const grid = useMemo(() => buildGrid(slots, { periodCount }), [slots, periodCount])
   const semesterGroups = useMemo(() => groupSectionsBySemester(sections), [sections])
   const legend = useMemo(() => buildLegend(slots, { teachers }), [slots, teachers])
 
@@ -343,7 +345,13 @@ export default function MasterTimetable() {
 
   /** "Add activity here" / hover button / keyboard A / editor's own button. */
   function openActivityEditor({ day, period, cellSlot, element }) {
-    openEditor({ slot: activityDraftFor(day, period, cellSlot), day, period, element, draft: true })
+    openEditor({
+      slot: activityDraftFor(day, period, cellSlot, periodCount),
+      day,
+      period,
+      element,
+      draft: true
+    })
   }
 
   /** From inside an existing slot's editor: leaves the current slot untouched. */
@@ -567,7 +575,7 @@ export default function MasterTimetable() {
         if (key === 'ArrowUp') day = Math.max(1, day - 1)
         if (key === 'ArrowDown') day = Math.min(DAYS.length, day + 1)
         if (key === 'ArrowLeft') period = Math.max(1, period - 1)
-        if (key === 'ArrowRight') period = Math.min(PERIODS.length, period + 1)
+        if (key === 'ArrowRight') period = Math.min(periodCount, period + 1)
         return { day, period }
       })
       return
