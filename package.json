@@ -3,7 +3,7 @@
   "version": "1.0.1",
   "description": "Timetable Manager - CSE department timetable builder for Moradabad Institute of Technology",
   "main": "./out/main/index.js",
-  "author": "CSE Department, MIT Moradabad",
+  "author": "Prem",
   "repository": {
     "type": "git",
     "url": "https://github.com/prems51/scheduler.git"
@@ -20,7 +20,7 @@
     "rebuild:electron": "electron-builder install-app-deps",
     "rebuild:node": "node scripts/rebuild-node.js",
     "check:pdf": "electron tests/pdf-smoke.mjs",
-    "dist": "node scripts/ensure-native.js && npm run build && electron-builder --win nsis"
+    "dist": "node scripts/ensure-native.js && npm run build && electron-builder --win"
   },
   "build": {
     "appId": "in.ac.mit.timetablemanager",

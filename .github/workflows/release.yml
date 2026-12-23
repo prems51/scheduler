@@ -26,7 +26,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Windows NSIS installer
+      - name: Build Windows installers and update files
         run: npm run dist -- --publish never
 
       - name: Publish installer to GitHub Release
@@ -42,7 +42,11 @@ jobs:
           if (Test-Path $squirrelDir) {
             $squirrel = @(Get-ChildItem $squirrelDir -File | Where-Object { $_.Name -eq 'RELEASES' -or $_.Name -match '\.(exe|nupkg)$' })
           }
-          if (-not ($squirrel | Where-Object { $_.Name -eq 'RELEASES' })) { throw 'Squirrel update files (RELEASES, .nupkg) were not found in dist/squirrel-windows.' }
+          $releases = @($squirrel | Where-Object { $_.Name -eq 'RELEASES' })
+          $nupkg = @($squirrel | Where-Object { $_.Name -match '\.nupkg$' })
+          if (-not $releases -or -not $nupkg) {
+            throw 'Squirrel update files (RELEASES and .nupkg) were not found in dist/squirrel-windows.'
+          }
           $assets = @(
             Get-ChildItem dist -File | Where-Object { $_.Name -match 'Setup.*\.exe(\.blockmap)?$' -or $_.Name -eq 'latest.yml' }
             $squirrel
