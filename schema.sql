@@ -48,7 +48,11 @@ CREATE TABLE IF NOT EXISTS timetables (
       AND CAST(substr(start_time, 1, 2) AS INTEGER) * 60 + CAST(substr(start_time, 4, 2) AS INTEGER) BETWEEN 300 AND 840),
   period_minutes  INTEGER NOT NULL DEFAULT 55 CHECK (period_minutes BETWEEN 30 AND 120),
   lunch_minutes   INTEGER NOT NULL DEFAULT 55 CHECK (lunch_minutes BETWEEN 15 AND 120),
-  period_count    INTEGER NOT NULL DEFAULT 8 CHECK (period_count BETWEEN 5 AND 8)
+  period_count    INTEGER NOT NULL DEFAULT 8 CHECK (period_count BETWEEN 5 AND 8),
+  -- Publish identity (v5): "YYYY-YYYY", NULL until the user confirms it.
+  academic_year   TEXT,
+  -- Semester type (v8): ODD (semesters 1,3,5,7) or EVEN (2,4,6,8).
+  semester_type   TEXT CHECK (semester_type IN ('ODD','EVEN'))
 );
 
 CREATE TABLE IF NOT EXISTS sections (
@@ -59,6 +63,11 @@ CREATE TABLE IF NOT EXISTS sections (
   class_oc          TEXT,              -- Ms. Prachi Gupta
   counselors        TEXT,              -- comma separated
   default_venue_id  INTEGER REFERENCES venues(id),   -- B-321: pre-fills new cells
+  -- Publish identity (v5): NULL until the user fills them in. Sections stay
+  -- UNIQUE(timetable_id, semester, name); two timetables can still produce
+  -- the same publish schedule key, which publishValidation reports.
+  course            TEXT,
+  branch            TEXT,
   UNIQUE (timetable_id, semester, name)
 );
 
@@ -148,4 +157,103 @@ CREATE TRIGGER IF NOT EXISTS trg_sections_availability AFTER DELETE ON sections
 BEGIN
   DELETE FROM availability WHERE target_type = 'section' AND target_id = OLD.id;
   DELETE FROM availability_notes WHERE target_type = 'section' AND target_id = OLD.id;
+END;
+
+-- ---------- Publish (v5 identity, v6 environments): app settings, publications, identity lock ----------
+CREATE TABLE IF NOT EXISTS app_settings (
+  key    TEXT PRIMARY KEY,
+  value  TEXT
+);
+
+-- One row per schedule key and environment (v6). The same schedule can be
+-- published to test and production independently. section_id and teacher_id
+-- use ON DELETE SET NULL, never CASCADE, so a removed section or teacher stays
+-- detectable as "removed from draft". timetable_id CASCADE only matters for
+-- unpublished timetables; deleting a production-published timetable is blocked
+-- below.
+CREATE TABLE IF NOT EXISTS publications (
+  id              INTEGER PRIMARY KEY,
+  timetable_id    INTEGER NOT NULL REFERENCES timetables(id) ON DELETE CASCADE,
+  kind            TEXT NOT NULL CHECK (kind IN ('section','teacher')),
+  environment     TEXT NOT NULL DEFAULT 'test'
+                    CHECK (environment IN ('test','production')),
+  schedule_key    TEXT NOT NULL,
+  section_id      INTEGER REFERENCES sections(id) ON DELETE SET NULL,
+  teacher_id      INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
+  status          TEXT NOT NULL DEFAULT 'draft'
+                    CHECK (status IN ('draft','pending','published','failed')),
+  content_hash    TEXT,
+  revision        INTEGER NOT NULL DEFAULT 0,
+  published_at    TEXT,
+  last_attempt_at TEXT,
+  last_error      TEXT,
+  UNIQUE (environment, schedule_key)
+);
+
+CREATE TABLE IF NOT EXISTS publish_log (
+  id            INTEGER PRIMARY KEY,
+  at            TEXT NOT NULL DEFAULT (datetime('now')),
+  action        TEXT NOT NULL,
+  schedule_key  TEXT,
+  result        TEXT,
+  detail        TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_publications_timetable ON publications (timetable_id);
+CREATE INDEX IF NOT EXISTS idx_publications_section   ON publications (section_id);
+CREATE INDEX IF NOT EXISTS idx_publications_teacher   ON publications (teacher_id);
+
+-- Identity lock (v6): identity fields become read-only only when a timetable
+-- has a PRODUCTION publication with status 'published'. Test publications never
+-- lock identity. Each trigger fires only when a value really changes (IS NOT)
+-- and never blocks DELETE of sections or teachers.
+CREATE TRIGGER IF NOT EXISTS trg_timetables_identity_lock
+BEFORE UPDATE OF academic_year, semester_type ON timetables
+WHEN (NEW.academic_year IS NOT OLD.academic_year OR NEW.semester_type IS NOT OLD.semester_type)
+  AND EXISTS (SELECT 1 FROM publications WHERE timetable_id = OLD.id AND status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'Academic year and semester type are locked because this timetable is published in production. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_sections_identity_lock
+BEFORE UPDATE OF course, branch, name, semester ON sections
+WHEN (NEW.course IS NOT OLD.course
+      OR NEW.branch IS NOT OLD.branch
+      OR NEW.name IS NOT OLD.name
+      OR NEW.semester IS NOT OLD.semester)
+  AND EXISTS (SELECT 1 FROM publications WHERE timetable_id = OLD.timetable_id AND status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'Section identity (course, branch, name, semester) is locked because this timetable is published in production. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_app_settings_identity_insert
+BEFORE INSERT ON app_settings
+WHEN NEW.key IN ('college_code', 'college_name')
+  AND EXISTS (SELECT 1 FROM publications WHERE status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'College code and name are locked because a timetable is published in production. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_app_settings_identity_update
+BEFORE UPDATE OF key, value ON app_settings
+WHEN OLD.key IN ('college_code', 'college_name')
+  AND (NEW.key IS NOT OLD.key OR NEW.value IS NOT OLD.value)
+  AND EXISTS (SELECT 1 FROM publications WHERE status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'College code and name are locked because a timetable is published in production. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_app_settings_identity_delete
+BEFORE DELETE ON app_settings
+WHEN OLD.key IN ('college_code', 'college_name')
+  AND EXISTS (SELECT 1 FROM publications WHERE status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'College code and name are locked because a timetable is published in production. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_timetables_published_delete
+BEFORE DELETE ON timetables
+WHEN EXISTS (SELECT 1 FROM publications WHERE timetable_id = OLD.id AND status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'This timetable is published in production. Unpublish it first.');
 END;

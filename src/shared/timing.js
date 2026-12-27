@@ -229,6 +229,37 @@ export function timingSummary(timing = DEFAULT_TIMING) {
   return `${source.startTime} start, ${source.periodMinutes} min lectures, ${source.periodCount} periods`
 }
 
+/**
+ * True when a slot that starts at startPeriod and lasts span periods crosses
+ * the lunch break between P4 and P5.
+ */
+export function isCrossingLunch(startPeriod, span = 1) {
+  const start = Number(startPeriod)
+  const length = Math.max(1, Number(span ?? 1))
+  if (!Number.isFinite(start) || !Number.isFinite(length)) return false
+  return start <= LUNCH_AFTER && start + length - 1 > LUNCH_AFTER
+}
+
+/**
+ * Clock times for one slot, computed only from the timetable's own timing
+ * fields (never the legacy periods table). Returns { start, end } in 24-hour
+ * "HH:mm", or null when the slot is outside the timetable's periods or the
+ * timing is invalid.
+ */
+export function getSlotTimes(timetable, startPeriod, span = 1) {
+  const timing = timingFromTimetable(timetable)
+  if (!validateTiming(timing).ok) return null
+  const start = Number(startPeriod)
+  const length = Number(span ?? 1)
+  if (!Number.isInteger(start) || !Number.isInteger(length) || start < 1 || length < 1) {
+    return null
+  }
+  const endPeriod = start + length - 1
+  if (endPeriod > timing.periodCount) return null
+  const { periods } = computePeriods(timing)
+  return { start: periods[start - 1].start, end: periods[endPeriod - 1].end }
+}
+
 /** Reads the timing fields out of a timetables row (or timing object). */
 export function timingFromTimetable(row) {
   if (!row) return { ...DEFAULT_TIMING }

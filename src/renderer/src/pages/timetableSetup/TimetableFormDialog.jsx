@@ -3,6 +3,11 @@ import Modal from '../../components/Modal'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { DEFAULT_TIMING, MAX_PERIOD_COUNT, MIN_PERIOD_COUNT, timingFromTimetable } from '@timing/timing.js'
 import {
+  buildTimetableTitle,
+  suggestAcademicYear,
+  validateAcademicYear
+} from '@shared/publishIdentity.js'
+import {
   TIMING_PRESETS,
   buildTimingPreview,
   timingChanged,
@@ -35,6 +40,8 @@ export default function TimetableFormDialog({ timetable, defaultTiming, onClose,
     effective_from: timetable?.effective_from ?? '',
     coordinator: timetable?.coordinator ?? '',
     convener: timetable?.convener ?? '',
+    academic_year: timetable?.academic_year ?? '',
+    semester_type: timetable?.semester_type ?? '',
     ...timingToFormFields(initialTiming)
   }))
   const [error, setError] = useState('')
@@ -56,18 +63,17 @@ export default function TimetableFormDialog({ timetable, defaultTiming, onClose,
   // Warn before changing timings when classes or requests are stored by period number.
   const hasSlots =
     Number(timetable?.slot_count ?? 0) > 0 || Number(timetable?.max_used_period ?? 0) > 0
+  const identityLocked = Boolean(editing && timetable?.identity_locked)
+  const suggestedYear = suggestAcademicYear(form.effective_from)
+  const generatedTitle = buildTimetableTitle({
+    academicYear: form.academic_year,
+    semesterType: form.semester_type
+  })
 
   const update = (key) => (event) => {
     const value = event.target.value
     setForm((previous) => ({ ...previous, [key]: value }))
-    if (
-      key === 'startTime' ||
-      key === 'periodMinutes' ||
-      key === 'lunchMinutes' ||
-      key === 'periodCount'
-    ) {
-      setError('')
-    }
+    setError('')
   }
 
   function applyPreset(timing) {
@@ -86,10 +92,12 @@ export default function TimetableFormDialog({ timetable, defaultTiming, onClose,
     try {
       const timing = timingFromForm(form)
       const payload = {
-        title: form.title.trim(),
+        title: generatedTitle,
         effective_from: form.effective_from || null,
         coordinator: form.coordinator.trim() || null,
         convener: form.convener.trim() || null,
+        academic_year: form.academic_year.trim() || null,
+        semester_type: form.semester_type || null,
         startTime: timing.startTime,
         periodMinutes: timing.periodMinutes,
         lunchMinutes: timing.lunchMinutes,
@@ -109,8 +117,17 @@ export default function TimetableFormDialog({ timetable, defaultTiming, onClose,
   }
 
   async function save() {
-    if (!form.title.trim()) {
-      setError('Timetable title is required.')
+    if (!form.academic_year.trim()) {
+      setError('Academic year is required to create the timetable title.')
+      return
+    }
+    const yearCheck = validateAcademicYear(form.academic_year)
+    if (!yearCheck.ok) {
+      setError(yearCheck.error)
+      return
+    }
+    if (!form.semester_type) {
+      setError('Choose Odd Semester or Even Semester.')
       return
     }
     if (!validation.ok) return
@@ -152,18 +169,72 @@ export default function TimetableFormDialog({ timetable, defaultTiming, onClose,
       >
         <div className="form-grid">
           <label className="form-field form-field-wide">
-            <span>Title</span>
+            <span>Title (created automatically)</span>
             <input
               type="text"
               className="input"
-              value={form.title}
-              onChange={update('title')}
-              placeholder="Students Timetable 2026-27 (Odd Semester)"
+              value={generatedTitle}
+              placeholder="Student Timetable 2026-2027 (Odd Semester)"
+              readOnly
             />
+            <span className="muted small">
+              The title uses the academic year and the semester type.
+            </span>
           </label>
           <label className="form-field">
             <span>Effective from</span>
             <input type="date" className="input" value={form.effective_from} onChange={update('effective_from')} />
+          </label>
+          <label className="form-field">
+            <span>Academic year</span>
+            <input
+              type="text"
+              className="input"
+              value={form.academic_year}
+              onChange={update('academic_year')}
+              placeholder={suggestedYear || '2026-2027'}
+              spellCheck={false}
+              disabled={identityLocked}
+            />
+            {identityLocked ? (
+              <span className="muted small">
+                Locked because this timetable is published in production. Unpublish it first.
+              </span>
+            ) : (
+              suggestedYear &&
+              !form.academic_year.trim() && (
+                <span className="muted small">
+                  Suggested from the effective date: {suggestedYear}{' '}
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    onClick={() =>
+                      setForm((previous) => ({ ...previous, academic_year: suggestedYear }))
+                    }
+                  >
+                    Use {suggestedYear}
+                  </button>
+                </span>
+              )
+            )}
+          </label>
+          <label className="form-field">
+            <span>Semester type</span>
+            <select
+              className="input"
+              value={form.semester_type}
+              onChange={update('semester_type')}
+              disabled={identityLocked}
+            >
+              <option value="">Select odd or even</option>
+              <option value="ODD">Odd Semester (1, 3, 5, 7)</option>
+              <option value="EVEN">Even Semester (2, 4, 6, 8)</option>
+            </select>
+            {identityLocked && (
+              <span className="muted small">
+                Locked because this timetable is published in production. Unpublish it first.
+              </span>
+            )}
           </label>
           <label className="form-field">
             <span>Coordinator</span>

@@ -15,6 +15,219 @@ export default function Settings() {
   const [restoreTarget, setRestoreTarget] = useState(null)
   const [restoring, setRestoring] = useState(false)
   const [restoreError, setRestoreError] = useState('')
+  const [college, setCollege] = useState({ college_code: '', college_name: '', locked: false })
+  const [collegeLoaded, setCollegeLoaded] = useState(false)
+  const [savingCollege, setSavingCollege] = useState(false)
+  const [confirmClearCollege, setConfirmClearCollege] = useState(false)
+  const [clearingCollege, setClearingCollege] = useState(false)
+  const [collegeError, setCollegeError] = useState('')
+  const [publishSettings, setPublishSettings] = useState(null)
+  const [publishLoading, setPublishLoading] = useState(true)
+  const [profileEnv, setProfileEnv] = useState(null)
+  const [connectionString, setConnectionString] = useState('')
+  const [publishDatabase, setPublishDatabase] = useState('')
+  const [savingPublish, setSavingPublish] = useState(false)
+  const [testingPublish, setTestingPublish] = useState(false)
+  const [confirmRemoveProfile, setConfirmRemoveProfile] = useState(false)
+  const [removingProfile, setRemovingProfile] = useState(false)
+  const [removeProfileError, setRemoveProfileError] = useState('')
+
+  const loadCollege = useCallback(async () => {
+    try {
+      const response = await window.api.settings.getCollege()
+      if (response.ok) {
+        setCollege({
+          college_code: response.data.college_code ?? '',
+          college_name: response.data.college_name ?? '',
+          locked: Boolean(response.data.locked)
+        })
+      } else {
+        notify('error', 'Could not read college settings', [response.error])
+      }
+    } catch (error) {
+      notify('error', 'Could not read college settings', [error.message])
+    } finally {
+      setCollegeLoaded(true)
+    }
+  }, [notify])
+
+  useEffect(() => {
+    loadCollege()
+  }, [loadCollege])
+
+  const loadPublishSettings = useCallback(async () => {
+    try {
+      const response = await window.api.publish.getSettings()
+      if (response.ok) {
+        setPublishSettings(response.data)
+        setProfileEnv((previous) => previous ?? response.data.activeEnvironment ?? 'test')
+      } else {
+        notify('error', 'Could not read publish settings', [response.error])
+      }
+    } catch (error) {
+      notify('error', 'Could not read publish settings', [error.message])
+    } finally {
+      setPublishLoading(false)
+    }
+  }, [notify])
+
+  useEffect(() => {
+    loadPublishSettings()
+  }, [loadPublishSettings])
+
+  useEffect(() => {
+    if (!publishSettings || !profileEnv) return
+    setPublishDatabase(publishSettings.environments?.[profileEnv]?.database ?? '')
+  }, [publishSettings, profileEnv])
+
+  function selectProfileEnvironment(environment) {
+    setProfileEnv(environment)
+    setConnectionString('')
+  }
+
+  async function savePublishProfile() {
+    if (!profileEnv) return
+    setSavingPublish(true)
+    try {
+      const response = await window.api.publish.saveProfile({
+        environment: profileEnv,
+        connectionString: connectionString.trim(),
+        database: publishDatabase.trim()
+      })
+      if (!response.ok) {
+        notify('error', 'Could not save publish connection', [response.error])
+        return
+      }
+      setPublishSettings(response.data)
+      setConnectionString('')
+      notify(
+        'success',
+        `${profileEnv === 'production' ? 'Production' : 'Test'} publish connection saved`,
+        []
+      )
+    } catch (error) {
+      notify('error', 'Could not save publish connection', [error.message])
+    } finally {
+      setSavingPublish(false)
+    }
+  }
+
+  async function removePublishProfile() {
+    if (!profileEnv) return
+    setRemovingProfile(true)
+    setRemoveProfileError('')
+    try {
+      const response = await window.api.publish.removeProfile(profileEnv)
+      if (!response.ok) {
+        setRemoveProfileError(response.error)
+        return
+      }
+      setPublishSettings(response.data)
+      setConnectionString('')
+      setPublishDatabase('')
+      setConfirmRemoveProfile(false)
+      notify(
+        'success',
+        `${environmentLabel(profileEnv)} publish connection removed`,
+        []
+      )
+    } catch (error) {
+      setRemoveProfileError(error.message)
+    } finally {
+      setRemovingProfile(false)
+    }
+  }
+
+  async function testPublishConnection() {
+    if (!profileEnv) return
+    setTestingPublish(true)
+    try {
+      const response = await window.api.publish.testConnection(profileEnv)
+      if (!response.ok) {
+        notify('error', 'Publish connection failed', [response.error])
+        return
+      }
+      notify('success', 'Publish connection succeeded', [
+        response.data.message ?? `Connected to ${response.data.database}.`
+      ])
+    } catch (error) {
+      notify('error', 'Publish connection failed', [error.message])
+    } finally {
+      setTestingPublish(false)
+    }
+  }
+
+  async function makePublishEnvironmentActive(environment) {
+    try {
+      const response = await window.api.publish.setEnvironment(environment)
+      if (!response.ok) {
+        notify('error', 'Could not change active publish environment', [response.error])
+        return
+      }
+      setPublishSettings(response.data)
+      if (typeof window !== 'undefined' && window.dispatchEvent) {
+        window.dispatchEvent(
+          new window.CustomEvent('publish-environment-changed', {
+            detail: { environment: response.data.activeEnvironment }
+          })
+        )
+      }
+      notify(
+        'info',
+        `Active publish environment: ${response.data.activeEnvironment === 'production' ? 'Production' : 'Test'}`,
+        []
+      )
+    } catch (error) {
+      notify('error', 'Could not change active publish environment', [error.message])
+    }
+  }
+
+  async function saveCollege() {
+    setSavingCollege(true)
+    try {
+      const response = await window.api.settings.saveCollege({
+        college_code: college.college_code.trim() || null,
+        college_name: college.college_name.trim() || null
+      })
+      if (!response.ok) {
+        notify('error', 'Could not save college settings', [response.error])
+        return
+      }
+      setCollege({
+        college_code: response.data.college_code ?? '',
+        college_name: response.data.college_name ?? '',
+        locked: Boolean(response.data.locked)
+      })
+      notify('success', 'College settings saved', [])
+    } catch (error) {
+      notify('error', 'Could not save college settings', [error.message])
+    } finally {
+      setSavingCollege(false)
+    }
+  }
+
+  async function clearCollege() {
+    setClearingCollege(true)
+    setCollegeError('')
+    try {
+      const response = await window.api.settings.deleteCollege()
+      if (!response.ok) {
+        setCollegeError(response.error)
+        return
+      }
+      setCollege({
+        college_code: response.data.college_code ?? '',
+        college_name: response.data.college_name ?? '',
+        locked: Boolean(response.data.locked)
+      })
+      setConfirmClearCollege(false)
+      notify('success', 'College settings removed', [])
+    } catch (error) {
+      setCollegeError(error.message)
+    } finally {
+      setClearingCollege(false)
+    }
+  }
 
   const loadInfo = useCallback(async () => {
     setLoading(true)
@@ -103,6 +316,14 @@ export default function Settings() {
   }
 
   const restoredCounts = restoreTarget?.counts
+  const activeEnvironment = publishSettings?.activeEnvironment ?? 'test'
+  const profileEnvironment = profileEnv ?? activeEnvironment
+  const currentProfile = publishSettings?.environments?.[profileEnvironment] ?? {
+    configured: false,
+    database: null,
+    connectionStringMasked: null
+  }
+  const environmentLabel = (environment) => (environment === 'production' ? 'Production' : 'Test')
 
   return (
     <div className="settings-page">
@@ -111,6 +332,259 @@ export default function Settings() {
         Backups protect the timetable file if a laptop is lost, a file is damaged, or an experiment
         needs to be undone.
       </p>
+
+      <section className="settings-card">
+        <div className="settings-card-head">
+          <div>
+            <h2>College identity</h2>
+            <p className="muted small">
+              Used to build publish keys for the mobile app. You can edit or remove the saved values.
+            </p>
+          </div>
+          <div className="settings-actions">
+            <button
+              type="button"
+              className="button button-small"
+              onClick={saveCollege}
+              disabled={savingCollege || !collegeLoaded || college.locked}
+            >
+              {savingCollege ? 'Saving…' : 'Save college'}
+            </button>
+            <button
+              type="button"
+              className="button button-danger-outline button-small"
+              onClick={() => {
+                setCollegeError('')
+                setConfirmClearCollege(true)
+              }}
+              disabled={
+                clearingCollege ||
+                !collegeLoaded ||
+                college.locked ||
+                (!college.college_code && !college.college_name)
+              }
+            >
+              {clearingCollege ? 'Removing…' : 'Remove college'}
+            </button>
+          </div>
+        </div>
+        <p className="settings-note settings-warning">
+          Warning: enter the college code and college name carefully. They become part of the
+          publish keys for the mobile app. Use the short code only (for example MIT), not the full
+          name. Write the name exactly as the college spells it. Check both values before you save.
+        </p>
+        <div className="form-grid">
+          <label className="form-field">
+            <span>College code</span>
+            <input
+              type="text"
+              className="input"
+              value={college.college_code}
+              onChange={(event) =>
+                setCollege((previous) => ({ ...previous, college_code: event.target.value }))
+              }
+              placeholder="MIT"
+              spellCheck={false}
+              disabled={college.locked}
+            />
+          </label>
+          <label className="form-field">
+            <span>College name</span>
+            <input
+              type="text"
+              className="input"
+              value={college.college_name}
+              onChange={(event) =>
+                setCollege((previous) => ({ ...previous, college_name: event.target.value }))
+              }
+              placeholder="Moradabad Institute of Technology"
+              disabled={college.locked}
+            />
+          </label>
+        </div>
+        {college.locked && (
+          <p className="settings-note">
+            College code and name are locked because a timetable is published in production. Unpublish it
+            first.
+          </p>
+        )}
+        {collegeError && <p className="form-error">{collegeError}</p>}
+      </section>
+
+      {confirmClearCollege && (
+        <ConfirmDialog
+          title="Remove saved college name and code?"
+          message={
+            'This deletes the saved college code and college name. Publishing needs both values, so you must enter them again before you publish.'
+          }
+          confirmLabel="Remove college"
+          busy={clearingCollege}
+          error={collegeError}
+          onCancel={() => {
+            setConfirmClearCollege(false)
+            setCollegeError('')
+          }}
+          onConfirm={clearCollege}
+        />
+      )}
+
+      <section className="settings-card">
+        <div className="settings-card-head">
+          <div>
+            <h2>Publish connection</h2>
+            <p className="muted small">
+              Test and production connections are encrypted with Windows secure storage and stay in
+              the main process. The renderer only sees the masked form.
+            </p>
+          </div>
+          <span className={`publish-env-badge publish-env-badge-${activeEnvironment}`}>
+            Active: {environmentLabel(activeEnvironment)}
+          </span>
+        </div>
+
+        <div className="publish-env-switch" role="group" aria-label="Active publish environment">
+          {['test', 'production'].map((environment) => (
+            <button
+              key={environment}
+              type="button"
+              className={
+                activeEnvironment === environment
+                  ? 'button button-small publish-env-button publish-env-button-active'
+                  : 'button button-secondary button-small publish-env-button'
+              }
+              onClick={() => makePublishEnvironmentActive(environment)}
+              disabled={activeEnvironment === environment || publishLoading}
+            >
+              Use {environmentLabel(environment)}
+            </button>
+          ))}
+        </div>
+
+        {publishLoading ? (
+          <p className="muted small">Loading publish connections…</p>
+        ) : (
+          <>
+            <div className="publish-env-tabs" role="tablist" aria-label="Publish profile to edit">
+              {['test', 'production'].map((environment) => (
+                <button
+                  key={environment}
+                  type="button"
+                  role="tab"
+                  aria-selected={profileEnvironment === environment}
+                  className={
+                    profileEnvironment === environment
+                      ? 'publish-env-tab publish-env-tab-active'
+                      : 'publish-env-tab'
+                  }
+                  onClick={() => selectProfileEnvironment(environment)}
+                >
+                  {environmentLabel(environment)}
+                </button>
+              ))}
+            </div>
+
+            <div className="settings-backup-info">
+              <p>
+                <span className="settings-label">
+                  Saved connection ({environmentLabel(profileEnvironment)})
+                </span>
+                {currentProfile.configured ? (
+                  <code>{currentProfile.connectionStringMasked}</code>
+                ) : (
+                  'Not configured'
+                )}
+              </p>
+              <p>
+                <span className="settings-label">Database</span>
+                {currentProfile.database ?? '—'}
+              </p>
+            </div>
+
+            <div className="form-grid">
+              <label className="form-field">
+                <span>Connection string</span>
+                <input
+                  type="password"
+                  className="input"
+                  value={connectionString}
+                  onChange={(event) => setConnectionString(event.target.value)}
+                  placeholder={
+                    currentProfile.configured
+                      ? 'Enter a new connection string to replace the saved one'
+                      : 'mongodb+srv://user:password@host'
+                  }
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <label className="form-field">
+                <span>Database name</span>
+                <input
+                  type="text"
+                  className="input"
+                  value={publishDatabase}
+                  onChange={(event) => setPublishDatabase(event.target.value)}
+                  placeholder="classmint_test"
+                  spellCheck={false}
+                />
+              </label>
+            </div>
+
+            <div className="settings-actions">
+              <button
+                type="button"
+                className="button button-small"
+                onClick={savePublishProfile}
+                disabled={
+                  savingPublish || !connectionString.trim() || !publishDatabase.trim()
+                }
+              >
+                {savingPublish ? 'Saving…' : 'Save connection'}
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                onClick={testPublishConnection}
+                disabled={testingPublish || !currentProfile.configured}
+              >
+                {testingPublish ? 'Testing…' : 'Test connection'}
+              </button>
+              <button
+                type="button"
+                className="button button-danger-outline button-small"
+                onClick={() => {
+                  setRemoveProfileError('')
+                  setConfirmRemoveProfile(true)
+                }}
+                disabled={removingProfile || !currentProfile.configured}
+              >
+                {removingProfile ? 'Removing…' : 'Remove connection'}
+              </button>
+            </div>
+            <p className="settings-note">
+              Test connection uses the saved profile. Save a new connection string before testing
+              it. If the saved connection string is wrong, remove it and save the correct one.
+            </p>
+          </>
+        )}
+      </section>
+
+      {confirmRemoveProfile && (
+        <ConfirmDialog
+          title={`Remove the ${environmentLabel(profileEnvironment)} publish connection?`}
+          message={
+            'This deletes the saved connection string and database name for this environment. Local publish records are kept. You must save a connection again before you can publish.'
+          }
+          confirmLabel="Remove connection"
+          busy={removingProfile}
+          error={removeProfileError}
+          onCancel={() => {
+            setConfirmRemoveProfile(false)
+            setRemoveProfileError('')
+          }}
+          onConfirm={removePublishProfile}
+        />
+      )}
 
       <section className="settings-card">
         <div className="settings-card-head">

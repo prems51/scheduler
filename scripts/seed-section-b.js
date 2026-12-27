@@ -7,6 +7,8 @@
 
 import timetableCore from '../timetable-core.js'
 import { DEFAULT_TIMING } from '../src/shared/timing.js'
+import { timetablesSave } from '../src/main/timetableApi.js'
+import { sectionsSave } from '../src/main/sectionsApi.js'
 
 const TIMETABLE = {
   title: 'Students Timetable 2026-27 (Odd Semester)',
@@ -144,20 +146,15 @@ const SLOTS = [
 function seedSectionB(db) {
   const insert = (sql, ...params) => Number(db.prepare(sql).run(...params).lastInsertRowid)
 
-  const timetableId = insert(
-    `INSERT INTO timetables
-       (title, effective_from, coordinator, convener,
-        start_time, period_minutes, lunch_minutes, period_count)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    TIMETABLE.title,
-    TIMETABLE.effective_from,
-    TIMETABLE.coordinator,
-    TIMETABLE.convener,
-    DEFAULT_TIMING.startTime,
-    DEFAULT_TIMING.periodMinutes,
-    DEFAULT_TIMING.lunchMinutes,
-    DEFAULT_TIMING.periodCount
-  )
+  // Timetables and sections are written through the data-layer APIs so the
+  // seed follows the same validation and defaults as the app.
+  const timetableId = timetablesSave(db, {
+    ...TIMETABLE,
+    startTime: DEFAULT_TIMING.startTime,
+    periodMinutes: DEFAULT_TIMING.periodMinutes,
+    lunchMinutes: DEFAULT_TIMING.lunchMinutes,
+    periodCount: DEFAULT_TIMING.periodCount
+  }).id
 
   const venueIds = {}
   for (const venue of VENUES) {
@@ -179,16 +176,14 @@ function seedSectionB(db) {
     subjectIds[code] = insert('INSERT INTO subjects (code, name) VALUES (?, ?)', code, name)
   }
 
-  const sectionId = insert(
-    `INSERT INTO sections (timetable_id, semester, name, class_oc, counselors, default_venue_id)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    timetableId,
-    SECTION.semester,
-    SECTION.name,
-    SECTION.class_oc,
-    SECTION.counselors,
-    venueIds[SECTION.default_venue]
-  )
+  const sectionId = sectionsSave(db, {
+    timetable_id: timetableId,
+    semester: SECTION.semester,
+    name: SECTION.name,
+    class_oc: SECTION.class_oc,
+    counselors: SECTION.counselors,
+    default_venue_id: venueIds[SECTION.default_venue]
+  }).id
 
   const allocationIds = {}
   for (const [subjectCode, teacherCodes] of Object.entries(ALLOCATIONS)) {

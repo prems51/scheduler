@@ -1,0 +1,166 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://scheduler.local/publish-contract/section.schema.json",
+  "title": "Scheduler section schedule document (v1)",
+  "description": "One complete section timetable written to the schedules collection. Source of truth: CONTRACT.md, sections 4-6 and 8.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "scheduleKey",
+    "college",
+    "collegeName",
+    "course",
+    "branch",
+    "semester",
+    "section",
+    "academicYear",
+    "title",
+    "isPublished",
+    "revision",
+    "publishedAt",
+    "contentHash",
+    "subjects",
+    "teachers",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "scheduleKey": {
+      "type": "string",
+      "pattern": "^[^|]+\\|[^|]+\\|[^|]+\\|[0-9]+\\|[^|]+\\|[0-9]{4}-[0-9]{4}$"
+    },
+    "college": { "$ref": "#/definitions/code" },
+    "collegeName": { "type": "string", "minLength": 1 },
+    "course": { "$ref": "#/definitions/code" },
+    "branch": { "$ref": "#/definitions/code" },
+    "semester": { "type": "integer", "minimum": 1, "maximum": 10 },
+    "section": { "$ref": "#/definitions/code" },
+    "academicYear": { "$ref": "#/definitions/academicYear" },
+    "title": { "type": "string", "minLength": 1 },
+    "effectiveFrom": { "$ref": "#/definitions/date" },
+    "classOC": { "type": "string", "minLength": 1 },
+    "counselors": { "type": "string", "minLength": 1 },
+    "isPublished": { "type": "boolean" },
+    "revision": { "type": "integer", "minimum": 1 },
+    "publishedAt": { "$ref": "#/definitions/dateTime" },
+    "contentHash": { "$ref": "#/definitions/sha256" },
+    "subjects": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/codeName" }
+    },
+    "teachers": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/codeName" }
+    },
+    "monday": { "$ref": "#/definitions/day" },
+    "tuesday": { "$ref": "#/definitions/day" },
+    "wednesday": { "$ref": "#/definitions/day" },
+    "thursday": { "$ref": "#/definitions/day" },
+    "friday": { "$ref": "#/definitions/day" },
+    "saturday": { "$ref": "#/definitions/day" }
+  },
+  "definitions": {
+    "code": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^|]+$"
+    },
+    "academicYear": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{4}$"
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "dateTime": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    },
+    "batch": {
+      "type": "string",
+      "minLength": 2,
+      "pattern": "^[^|]+[12]$"
+    },
+    "codeName": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "name"],
+      "properties": {
+        "code": { "$ref": "#/definitions/code" },
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "lecture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subject", "typeOf", "startTime", "endTime", "teachers"],
+      "properties": {
+        "subject": { "type": "string", "minLength": 1 },
+        "subjectName": { "type": "string", "minLength": 1 },
+        "typeOf": { "type": "string", "enum": ["L", "T", "P", "A"] },
+        "batch": { "$ref": "#/definitions/batch" },
+        "startTime": { "$ref": "#/definitions/time" },
+        "endTime": { "$ref": "#/definitions/time" },
+        "teachers": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/code" },
+          "uniqueItems": true
+        },
+        "venue": { "$ref": "#/definitions/code" },
+        "electiveGroup": { "type": "string", "minLength": 1 },
+        "mergeGroup": { "type": "string", "minLength": 1 },
+        "mergedWith": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/code" },
+          "uniqueItems": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "typeOf": { "const": "A" } },
+            "required": ["typeOf"]
+          },
+          "then": {
+            "properties": {
+              "subjectName": false,
+              "teachers": { "maxItems": 0 }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "typeOf": { "enum": ["L", "T", "P"] } },
+            "required": ["typeOf"]
+          },
+          "then": {
+            "properties": {
+              "subject": { "pattern": "^[^|]+$" },
+              "teachers": { "minItems": 1 }
+            }
+          }
+        }
+      ]
+    },
+    "day": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/lecture" }
+    }
+  }
+}

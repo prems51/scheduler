@@ -12,7 +12,7 @@
 
 import { basename, dirname, extname, join } from 'node:path'
 
-export const LATEST_VERSION = 4
+export const LATEST_VERSION = 8
 
 /** Table reconstruction shared by the migration and readable on its own. */
 const SLOTS_TABLE_V1 = `
@@ -83,9 +83,186 @@ BEGIN
 END;
 `
 
+/**
+ * Publish preparation tables, indexes and identity-lock triggers (v5).
+ * schema.sql carries the same final shape for fresh installs.
+ */
+export const PUBLISH_SQL = `
+CREATE TABLE IF NOT EXISTS app_settings (
+  key    TEXT PRIMARY KEY,
+  value  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS publications (
+  id              INTEGER PRIMARY KEY,
+  timetable_id    INTEGER NOT NULL REFERENCES timetables(id) ON DELETE CASCADE,
+  kind            TEXT NOT NULL CHECK (kind IN ('section','teacher')),
+  schedule_key    TEXT NOT NULL UNIQUE,
+  section_id      INTEGER REFERENCES sections(id) ON DELETE SET NULL,
+  teacher_id      INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
+  status          TEXT NOT NULL DEFAULT 'draft'
+                    CHECK (status IN ('draft','pending','published','failed')),
+  content_hash    TEXT,
+  revision        INTEGER NOT NULL DEFAULT 0,
+  published_at    TEXT,
+  last_attempt_at TEXT,
+  last_error      TEXT
+);
+
+CREATE TABLE IF NOT EXISTS publish_log (
+  id            INTEGER PRIMARY KEY,
+  at            TEXT NOT NULL DEFAULT (datetime('now')),
+  action        TEXT NOT NULL,
+  schedule_key  TEXT,
+  result        TEXT,
+  detail        TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_publications_timetable ON publications (timetable_id);
+CREATE INDEX IF NOT EXISTS idx_publications_section   ON publications (section_id);
+CREATE INDEX IF NOT EXISTS idx_publications_teacher   ON publications (teacher_id);
+
+CREATE TRIGGER IF NOT EXISTS trg_timetables_identity_lock
+BEFORE UPDATE OF academic_year ON timetables
+WHEN NEW.academic_year IS NOT OLD.academic_year
+  AND EXISTS (SELECT 1 FROM publications WHERE timetable_id = OLD.id AND status = 'published')
+BEGIN
+  SELECT RAISE(ABORT, 'Academic year is locked because this timetable is published. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_sections_identity_lock
+BEFORE UPDATE OF course, branch, name, semester ON sections
+WHEN (NEW.course IS NOT OLD.course
+      OR NEW.branch IS NOT OLD.branch
+      OR NEW.name IS NOT OLD.name
+      OR NEW.semester IS NOT OLD.semester)
+  AND EXISTS (SELECT 1 FROM publications WHERE timetable_id = OLD.timetable_id AND status = 'published')
+BEGIN
+  SELECT RAISE(ABORT, 'Section identity (course, branch, name, semester) is locked because this timetable is published. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_app_settings_identity_insert
+BEFORE INSERT ON app_settings
+WHEN NEW.key IN ('college_code', 'college_name')
+  AND EXISTS (SELECT 1 FROM publications WHERE status = 'published')
+BEGIN
+  SELECT RAISE(ABORT, 'College code and name are locked because a timetable is published. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_app_settings_identity_update
+BEFORE UPDATE OF key, value ON app_settings
+WHEN OLD.key IN ('college_code', 'college_name')
+  AND (NEW.key IS NOT OLD.key OR NEW.value IS NOT OLD.value)
+  AND EXISTS (SELECT 1 FROM publications WHERE status = 'published')
+BEGIN
+  SELECT RAISE(ABORT, 'College code and name are locked because a timetable is published. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_app_settings_identity_delete
+BEFORE DELETE ON app_settings
+WHEN OLD.key IN ('college_code', 'college_name')
+  AND EXISTS (SELECT 1 FROM publications WHERE status = 'published')
+BEGIN
+  SELECT RAISE(ABORT, 'College code and name are locked because a timetable is published. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_timetables_published_delete
+BEFORE DELETE ON timetables
+WHEN EXISTS (SELECT 1 FROM publications WHERE timetable_id = OLD.id AND status = 'published')
+BEGIN
+  SELECT RAISE(ABORT, 'This timetable is published. Unpublish it first.');
+END;
+`
+
+/**
+ * v6 — publish environments. Rebuilds publications so UNIQUE(environment,
+ * schedule_key) replaces UNIQUE(schedule_key), and recreates the identity-lock
+ * triggers so only PRODUCTION publications lock identity. schema.sql carries
+ * the same final shape for fresh installs.
+ */
+const PUBLICATIONS_TABLE_V6 = `
+CREATE TABLE publications_v6 (
+  id              INTEGER PRIMARY KEY,
+  timetable_id    INTEGER NOT NULL REFERENCES timetables(id) ON DELETE CASCADE,
+  kind            TEXT NOT NULL CHECK (kind IN ('section','teacher')),
+  environment     TEXT NOT NULL DEFAULT 'test'
+                    CHECK (environment IN ('test','production')),
+  schedule_key    TEXT NOT NULL,
+  section_id      INTEGER REFERENCES sections(id) ON DELETE SET NULL,
+  teacher_id      INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
+  status          TEXT NOT NULL DEFAULT 'draft'
+                    CHECK (status IN ('draft','pending','published','failed')),
+  content_hash    TEXT,
+  revision        INTEGER NOT NULL DEFAULT 0,
+  published_at    TEXT,
+  last_attempt_at TEXT,
+  last_error      TEXT,
+  UNIQUE (environment, schedule_key)
+)`
+
+const PUBLISH_TRIGGERS_V6 = `
+CREATE TRIGGER IF NOT EXISTS trg_timetables_identity_lock
+BEFORE UPDATE OF academic_year ON timetables
+WHEN NEW.academic_year IS NOT OLD.academic_year
+  AND EXISTS (SELECT 1 FROM publications WHERE timetable_id = OLD.id AND status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'Academic year is locked because this timetable is published in production. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_sections_identity_lock
+BEFORE UPDATE OF course, branch, name, semester ON sections
+WHEN (NEW.course IS NOT OLD.course
+      OR NEW.branch IS NOT OLD.branch
+      OR NEW.name IS NOT OLD.name
+      OR NEW.semester IS NOT OLD.semester)
+  AND EXISTS (SELECT 1 FROM publications WHERE timetable_id = OLD.timetable_id AND status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'Section identity (course, branch, name, semester) is locked because this timetable is published in production. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_app_settings_identity_insert
+BEFORE INSERT ON app_settings
+WHEN NEW.key IN ('college_code', 'college_name')
+  AND EXISTS (SELECT 1 FROM publications WHERE status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'College code and name are locked because a timetable is published in production. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_app_settings_identity_update
+BEFORE UPDATE OF key, value ON app_settings
+WHEN OLD.key IN ('college_code', 'college_name')
+  AND (NEW.key IS NOT OLD.key OR NEW.value IS NOT OLD.value)
+  AND EXISTS (SELECT 1 FROM publications WHERE status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'College code and name are locked because a timetable is published in production. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_app_settings_identity_delete
+BEFORE DELETE ON app_settings
+WHEN OLD.key IN ('college_code', 'college_name')
+  AND EXISTS (SELECT 1 FROM publications WHERE status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'College code and name are locked because a timetable is published in production. Unpublish it first.');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_timetables_published_delete
+BEFORE DELETE ON timetables
+WHEN EXISTS (SELECT 1 FROM publications WHERE timetable_id = OLD.id AND status = 'published' AND environment = 'production')
+BEGIN
+  SELECT RAISE(ABORT, 'This timetable is published in production. Unpublish it first.');
+END;
+`
+
 function timetableColumns(db) {
   return db
     .prepare('PRAGMA table_info(timetables)')
+    .all()
+    .map((column) => column.name)
+}
+
+function sectionColumns(db) {
+  return db
+    .prepare('PRAGMA table_info(sections)')
     .all()
     .map((column) => column.name)
 }
@@ -197,6 +374,153 @@ export const MIGRATIONS = [
           'ALTER TABLE timetables ADD COLUMN period_count INTEGER NOT NULL DEFAULT 8 CHECK (period_count BETWEEN 5 AND 8)'
         )
       }
+    }
+  },
+  {
+    version: 5,
+    name: 'publish identity, publications, publish log and identity lock',
+    up(db) {
+      // Additive only: existing rows keep NULLs in the new identity columns.
+      db.exec('CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)')
+
+      if (!timetableColumns(db).includes('academic_year')) {
+        db.exec('ALTER TABLE timetables ADD COLUMN academic_year TEXT')
+      }
+      const sectionCols = sectionColumns(db)
+      if (!sectionCols.includes('course')) {
+        db.exec('ALTER TABLE sections ADD COLUMN course TEXT')
+      }
+      if (!sectionCols.includes('branch')) {
+        db.exec('ALTER TABLE sections ADD COLUMN branch TEXT')
+      }
+      db.exec(PUBLISH_SQL)
+    }
+  },
+  {
+    version: 6,
+    name: 'publish environments (test and production) and production-only identity lock',
+    up(db) {
+      // Drop the v5 triggers before rebuilding publications; they are recreated
+      // below with the production-only condition.
+      db.exec(`
+        DROP TRIGGER IF EXISTS trg_timetables_identity_lock;
+        DROP TRIGGER IF EXISTS trg_sections_identity_lock;
+        DROP TRIGGER IF EXISTS trg_app_settings_identity_insert;
+        DROP TRIGGER IF EXISTS trg_app_settings_identity_update;
+        DROP TRIGGER IF EXISTS trg_app_settings_identity_delete;
+        DROP TRIGGER IF EXISTS trg_timetables_published_delete;
+      `)
+
+      const pubCols = db
+        .prepare('PRAGMA table_info(publications)')
+        .all()
+        .map((column) => column.name)
+      if (!pubCols.includes('environment')) {
+        db.exec(PUBLICATIONS_TABLE_V6)
+        db.exec(`
+          INSERT INTO publications_v6
+            (id, timetable_id, kind, environment, schedule_key, section_id, teacher_id,
+             status, content_hash, revision, published_at, last_attempt_at, last_error)
+          SELECT id, timetable_id, kind, 'test', schedule_key, section_id, teacher_id,
+                 status, content_hash, revision, published_at, last_attempt_at, last_error
+          FROM publications
+        `)
+        db.exec('DROP TABLE publications')
+        db.exec('ALTER TABLE publications_v6 RENAME TO publications')
+      }
+
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_publications_timetable ON publications (timetable_id);
+        CREATE INDEX IF NOT EXISTS idx_publications_section   ON publications (section_id);
+        CREATE INDEX IF NOT EXISTS idx_publications_teacher   ON publications (teacher_id);
+      `)
+      db.exec(PUBLISH_TRIGGERS_V6)
+    }
+  },
+  {
+    version: 7,
+    name: 'repair publish_log columns',
+    up(db) {
+      // Some databases already hold a publish_log table from an earlier shape
+      // without every column the log writer uses (for example no `action`).
+      // Rebuild it to the final shape and keep the rows that fit by name.
+      const table = db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'publish_log'")
+        .get()
+      if (!table) {
+        db.exec(`
+          CREATE TABLE publish_log (
+            id            INTEGER PRIMARY KEY,
+            at            TEXT NOT NULL DEFAULT (datetime('now')),
+            action        TEXT NOT NULL,
+            schedule_key  TEXT,
+            result        TEXT,
+            detail        TEXT
+          )
+        `)
+        return
+      }
+
+      const columns = db
+        .prepare('PRAGMA table_info(publish_log)')
+        .all()
+        .map((column) => column.name)
+      const required = ['id', 'at', 'action', 'schedule_key', 'result', 'detail']
+      if (required.every((name) => columns.includes(name))) return
+
+      const pick = (...names) => names.find((name) => columns.includes(name))
+      const idExpr = columns.includes('id') ? 'id' : 'rowid'
+      const atCol = pick('at', 'created_at', 'timestamp', 'logged_at')
+      const actionCol = pick('action', 'op', 'kind')
+      const keyCol = pick('schedule_key', 'key')
+      const resultCol = pick('result', 'status')
+      const detailCol = pick('detail', 'message', 'error')
+      const atExpr = atCol ? `COALESCE(${atCol}, datetime('now'))` : "datetime('now')"
+      const actionExpr = actionCol ? `COALESCE(CAST(${actionCol} AS TEXT), 'legacy')` : "'legacy'"
+      const keyExpr = keyCol ? keyCol : 'NULL'
+      const resultExpr = resultCol ? resultCol : 'NULL'
+      const detailExpr = detailCol ? detailCol : 'NULL'
+
+      db.exec(`
+        CREATE TABLE publish_log_v7 (
+          id            INTEGER PRIMARY KEY,
+          at            TEXT NOT NULL DEFAULT (datetime('now')),
+          action        TEXT NOT NULL,
+          schedule_key  TEXT,
+          result        TEXT,
+          detail        TEXT
+        )
+      `)
+      db.exec(`
+        INSERT INTO publish_log_v7 (id, at, action, schedule_key, result, detail)
+        SELECT ${idExpr}, ${atExpr}, ${actionExpr}, ${keyExpr}, ${resultExpr}, ${detailExpr}
+        FROM publish_log
+      `)
+      db.exec('DROP TABLE publish_log')
+      db.exec('ALTER TABLE publish_log_v7 RENAME TO publish_log')
+    }
+  },
+  {
+    version: 8,
+    name: 'timetable semester type (odd/even) for teacher schedule keys',
+    up(db) {
+      const columns = timetableColumns(db)
+      if (!columns.includes('semester_type')) {
+        db.exec(
+          "ALTER TABLE timetables ADD COLUMN semester_type TEXT CHECK (semester_type IN ('ODD','EVEN'))"
+        )
+      }
+      // Recreate the academic-year lock so semester_type locks too.
+      db.exec('DROP TRIGGER IF EXISTS trg_timetables_identity_lock;')
+      db.exec(`
+        CREATE TRIGGER IF NOT EXISTS trg_timetables_identity_lock
+        BEFORE UPDATE OF academic_year, semester_type ON timetables
+        WHEN (NEW.academic_year IS NOT OLD.academic_year OR NEW.semester_type IS NOT OLD.semester_type)
+          AND EXISTS (SELECT 1 FROM publications WHERE timetable_id = OLD.id AND status = 'published' AND environment = 'production')
+        BEGIN
+          SELECT RAISE(ABORT, 'Academic year and semester type are locked because this timetable is published in production. Unpublish it first.');
+        END;
+      `)
     }
   }
 ]

@@ -26,7 +26,7 @@ npm.cmd run dist
 ```
 
 The installer is written to `dist/`, with a name such as
-`Timetable Manager Setup 1.0.1.exe`. The app and its runtime dependencies are
+`Timetable Manager Setup 1.2.0.exe`. The app and its runtime dependencies are
 packaged together; Node.js is not required on the computer where it is
 installed.
 
@@ -61,6 +61,49 @@ To move data to a new PC, copy a backup to that PC, install and launch the app,
 then open **Settings > Restore backup** and select the copied database backup.
 The app also makes a safety backup before restoring.
 
+## Publish to ClassMint
+
+The **Publish** page sends section and teacher timetable documents to MongoDB
+for the ClassMint app. It works on the active timetable and keeps separate
+**test** and **production** environments.
+
+- **Settings > College identity** stores the college code and college name used
+  in publish keys. You can edit or remove the saved values, with a warning.
+- **Timetable identity** needs an academic year and a semester type (Odd or
+  Even). The timetable title is created automatically. Sections need a course
+  and branch.
+- **Settings > Publish connection** stores each environment's MongoDB
+  connection string encrypted with Windows secure storage. The renderer only
+  shows a masked version.
+- **Publish** shows counts, filters, per-schedule status, validation issues,
+  and the actions Publish, Unpublish, Publish changes, Republish, and View
+  payload. Production actions need an extra confirmation. Publishing a section
+  can offer to publish the affected teachers.
+- **What changed** compares a schedule's current draft with its published
+  server version, day by day and lecture by lecture.
+- **Verify with server** compares the server's revision, hash and published
+  state with local records. It reports missing documents, different content or
+  revision, untracked draft keys, and unknown documents of the same college and
+  year, and offers safe fixes.
+- **Publish History** lists the local `publish_log` with filters for action,
+  result, environment, kind, search text and date range.
+- Network errors are retried with backoff; offline, timeout and login failures
+  show clear messages, and a failed attempt never loses local timetable data.
+- **Identity lock:** college, timetable and section identity fields lock while
+  a timetable is published in production. Test publications never lock them.
+  Unpublishing releases the lock.
+
+The data contract is `publish-contract/CONTRACT.md` (contract version
+`schemaVersion: 1`). **Contract changes are additive only**: new optional fields
+may be added; fields are never removed, renamed, or re-meaned without bumping
+`schemaVersion`. Scheduler never creates MongoDB collections or indexes and
+never deletes server documents; the DB admin applies
+`publish-contract/setup-indexes.md` once.
+
+See [docs/publish.md](docs/publish.md) for the full runbook: DB admin setup,
+roles, credential rotation, recovery from a wrong publish, and the security and
+performance checklist.
+
 ## Version history
 
 ### 1.0.0
@@ -82,6 +125,14 @@ First stable release.
 - **Delete timetable:** a Delete timetable button on Timetable Setup removes a timetable and all of its sections, allocations, classes and availability requests, after a confirmation prompt.
 - **PDF lunch timing:** the lunch column is wider and its timing text wraps, so it no longer overflows sideways in exported PDFs.
 - **Automatic updates:** the installed app checks GitHub Releases for a new version with `update-electron-app` and asks the user to restart after the download.
+
+### 1.2.0
+
+- **Publish to ClassMint:** a new Publish page sends section and teacher timetable documents to MongoDB, with separate test and production environments. It adds what-changed comparison, server verification with safe fixes, a local Publish History log, bulk actions with cancel, retry and offline handling, and extra confirmation for production actions.
+- **Publish identity:** add College identity to Settings (college code and name, with a warning; you can edit or remove the saved values). Add the academic year and Odd/Even semester type to timetables, with an automatic title such as `Student Timetable 2026-2027 (Odd Semester)`. Add course and branch to sections, with a bulk Set course/branch for all action. Teacher publish keys include the semester type: odd is semesters 1, 3, 5, 7 and even is semesters 2, 4, 6, 8.
+- **Identity lock:** college, timetable and section identity fields lock only while a timetable is published in production. Unpublishing releases the lock. Test publications never lock identity. A timetable with a production publication cannot be deleted until it is unpublished.
+- **Publish connection settings:** store each environment's MongoDB connection string encrypted with Windows secure storage. Use Remove connection to delete a saved connection; local publish records stay.
+- **Database migration:** make a backup, then add the publish tables, identity columns and semester type. The publish data contract is in `publish-contract/` and the operator runbook is in `docs/publish.md`.
 
 ## Packaged-app test checklist
 

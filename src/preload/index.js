@@ -62,6 +62,54 @@ const api = {
     delete: (id) => invoke('sections:delete', id)
   },
 
+  settings: {
+    getCollege: () => invoke('settings:get-college'),
+    saveCollege: (payload) => invoke('settings:save-college', payload),
+    deleteCollege: () => invoke('settings:delete-college')
+  },
+
+  identity: {
+    status: (timetableId) => invoke('identity:status', timetableId),
+    options: () => invoke('identity:options'),
+    setCourseBranchForAll: (timetableId, payload) =>
+      invoke('identity:set-course-branch-all', timetableId, payload),
+    hygiene: () => invoke('identity:hygiene'),
+    validate: (timetableId) => invoke('publish:validate', timetableId)
+  },
+
+  publish: {
+    // Connection settings (encrypted in the main process; masked here)
+    getSettings: () => invoke('publish:settings:get'),
+    saveProfile: (payload) => invoke('publish:settings:save-profile', payload),
+    setEnvironment: (environment) => invoke('publish:settings:set-environment', environment),
+    removeProfile: (environment) => invoke('publish:settings:remove-profile', environment),
+    testConnection: (environment) => invoke('publish:settings:test-connection', environment),
+
+    // Status and operations (environment defaults to the active one)
+    statuses: (timetableId, environment) => invoke('publish:statuses', timetableId, environment),
+    section: (timetableId, sectionId, options = {}) =>
+      invoke('publish:section', timetableId, sectionId, options),
+    teacher: (timetableId, teacherId, options = {}) =>
+      invoke('publish:teacher', timetableId, teacherId, options),
+    unpublish: (timetableId, kind, scheduleKey, options = {}) =>
+      invoke('publish:unpublish', timetableId, kind, scheduleKey, options),
+    republish: (timetableId, kind, scheduleKey, options = {}) =>
+      invoke('publish:republish', timetableId, kind, scheduleKey, options),
+    // Pass options.jobId (e.g. crypto.randomUUID()) if you want to call
+    // cancelBulk(jobId) while this promise is still running.
+    bulk: (timetableId, options = {}) => invoke('publish:bulk', timetableId, options),
+    cancelBulk: (jobId) => invoke('publish:cancel-bulk', jobId),
+    log: (limit = 100) => invoke('publish:log', limit),
+    history: (filters = {}) => invoke('publish:history', filters),
+    payload: (timetableId, kind, scheduleKey) =>
+      invoke('publish:payload', timetableId, kind, scheduleKey),
+    diff: (timetableId, kind, scheduleKey, environment) =>
+      invoke('publish:diff', timetableId, kind, scheduleKey, environment),
+    verify: (timetableId, environment) => invoke('publish:verify', timetableId, environment),
+    verifyFix: (timetableId, payload = {}) => invoke('publish:verify-fix', timetableId, payload),
+    remoteKeys: (kind, environment) => invoke('publish:remote-keys', kind, environment)
+  },
+
   allocations: {
     list: (sectionId) => invoke('allocations:list', sectionId),
     save: (sectionId, subjectId, teacherIds) =>

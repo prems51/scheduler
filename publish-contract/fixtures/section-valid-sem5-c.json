@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "scheduleKey": "XYZ|BTECH|CSE|5|C|2026-2027",
+  "college": "XYZ",
+  "collegeName": "XYZ Institute of Technology",
+  "course": "BTECH",
+  "branch": "CSE",
+  "semester": 5,
+  "section": "C",
+  "academicYear": "2026-2027",
+  "title": "Students Timetable 2026-27 (Odd Semester)",
+  "effectiveFrom": "2026-07-14",
+  "isPublished": true,
+  "revision": 1,
+  "publishedAt": "2026-12-25T10:30:00.000Z",
+  "contentHash": "3a63d4d8bd9c6cdc3603bc1c24c2966ef8ef4fbf854cb1291e818c21c96f45a3",
+  "subjects": [
+    {
+      "code": "BCS501",
+      "name": "Database Management System"
+    }
+  ],
+  "teachers": [
+    {
+      "code": "KN",
+      "name": "Ms. Kanchan"
+    },
+    {
+      "code": "PAG",
+      "name": "Ms. Prachi Gupta"
+    }
+  ],
+  "monday": [
+    {
+      "subject": "BCS501",
+      "subjectName": "Database Management System",
+      "typeOf": "L",
+      "startTime": "09:00",
+      "endTime": "10:00",
+      "teachers": [
+        "PAG"
+      ],
+      "venue": "B-322"
+    }
+  ],
+  "tuesday": [
+    {
+      "subject": "BCS501",
+      "subjectName": "Database Management System",
+      "typeOf": "L",
+      "startTime": "09:00",
+      "endTime": "10:00",
+      "teachers": [
+        "PAG"
+      ],
+      "venue": "B-321"
+    }
+  ],
+  "wednesday": [
+    {
+      "subject": "BCS501",
+      "subjectName": "Database Management System",
+      "typeOf": "L",
+      "startTime": "13:55",
+      "endTime": "14:55",
+      "teachers": [
+        "KN"
+      ],
+      "venue": "B-321",
+      "mergeGroup": "M1",
+      "mergedWith": [
+        "B"
+      ]
+    }
+  ],
+  "thursday": [
+    {
+      "subject": "Sports",
+      "typeOf": "A",
+      "startTime": "13:55",
+      "endTime": "14:55",
+      "teachers": []
+    }
+  ],
+  "friday": [],
+  "saturday": []
+}

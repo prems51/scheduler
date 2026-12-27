@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { ipcMain, safeStorage } from 'electron'
 import { getDb } from './db'
 import timetableCore from '../../timetable-core.js'
 import { toEnvelope } from './ipcEnvelope.js'
@@ -17,7 +17,6 @@ import {
   normalizeSubjectCode,
   requireId,
   requireText,
-  optionalId,
   optionalText,
   normalizeTeacherIds,
   slotsListBySection,
@@ -36,7 +35,42 @@ import {
   availabilitySave,
   availabilitySummary
 } from './availabilityApi.js'
-import { timetablesGet, timetablesList, timetablesSave } from './timetableApi.js'
+import {
+  timetablesDelete,
+  timetablesGet,
+  timetablesList,
+  timetablesSave
+} from './timetableApi.js'
+import { sectionsDelete, sectionsList, sectionsSave } from './sectionsApi.js'
+import {
+  deleteCollegeSettings,
+  getCollegeSettings,
+  hygieneReport,
+  identityOptions,
+  identityStatus,
+  saveCollegeSettings,
+  setAllSectionsCourseBranch,
+  validatePublish
+} from './identityApi.js'
+import { createPublishConfig } from './publishConfig.js'
+import { createMongoPublishStore, testMongoConnection } from './publishStoreMongo.js'
+import { getScheduleDiff } from './publishDiffApi.js'
+import {
+  listPublishLog,
+  queryPublishLog,
+  publishAll,
+  publishSection,
+  publishTeacher,
+  republishAll,
+  republishSchedule,
+  unpublishAll,
+  unpublishSchedule
+} from './publishService.js'
+import {
+  getSchedulePayloadPreview,
+  getTimetablePublishStatuses
+} from './publishStatusApi.js'
+import { applyServerFix, verifyWithServer } from './publishVerifyApi.js'
 import {
   chooseFolder,
   exportCombined,
@@ -72,6 +106,52 @@ function handle(channel, fn) {
 function countLabel(count, singular, plural) {
   return count === 1 ? singular : plural
 }
+
+// Electron safeStorage adapter. Connection profiles are encrypted before they
+// touch app_settings; the renderer only ever receives the masked form.
+const safeStorageEncryption = {
+  available: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (plainText) => safeStorage.encryptString(plainText).toString('base64'),
+  decrypt: (cipherText) =>
+    safeStorage.decryptString(Buffer.from(cipherText, 'base64'))
+}
+
+function publishConfigFor(db) {
+  return createPublishConfig(db, safeStorageEncryption)
+}
+
+function resolvePublishEnvironment(db, environment) {
+  const config = publishConfigFor(db)
+  if (environment === undefined || environment === null || environment === '') {
+    return config.getActiveEnvironment()
+  }
+  return String(environment).trim().toLowerCase()
+}
+
+async function withActivePublishStore(db, environment, fn) {
+  const config = publishConfigFor(db)
+  const env =
+    environment === undefined || environment === null || environment === ''
+      ? config.getActiveEnvironment()
+      : String(environment).trim().toLowerCase()
+  const profile = config.getProfile(env)
+  if (!profile) fail(`Publish connection is not configured for ${env}.`)
+  const store = createMongoPublishStore({
+    connectionString: profile.connectionString,
+    database: profile.database
+  })
+  try {
+    return await fn(store, env)
+  } finally {
+    try {
+      await store.close()
+    } catch {
+      // closing a failed connection must not hide the real result
+    }
+  }
+}
+
+const publishBulkJobs = new Map()
 
 export function registerIpcHandlers() {
   // ---------------- Teachers ----------------
@@ -217,14 +297,7 @@ export function registerIpcHandlers() {
   handle('timetables:get', timetablesGet)
   handle('timetables:save', timetablesSave)
 
-  handle('timetables:delete', (db, timetableId) => {
-    const id = requireId(timetableId, 'Timetable')
-    if (!db.prepare('SELECT id FROM timetables WHERE id = ?').get(id)) {
-      fail('That timetable no longer exists.')
-    }
-    db.prepare('DELETE FROM timetables WHERE id = ?').run(id)
-    return { id }
-  })
+  handle('timetables:delete', timetablesDelete)
 
   handle('timetables:duplicate', (db, timetableId, newTitle) => {
     const id = requireId(timetableId, 'Timetable')
@@ -237,69 +310,180 @@ export function registerIpcHandlers() {
   )
 
   // ---------------- Sections ----------------
-  handle('sections:list', (db, timetableId) => {
-    const id = requireId(timetableId, 'Timetable')
-    return db
-      .prepare(
-        `SELECT s.id, s.timetable_id, s.semester, s.name, s.class_oc, s.counselors,
-                s.default_venue_id, v.code AS default_venue_code,
-                (SELECT COUNT(*) FROM slots sl WHERE sl.section_id = s.id) AS slot_count,
-                (SELECT COUNT(*) FROM allocations al WHERE al.section_id = s.id) AS allocation_count
-         FROM sections s
-         LEFT JOIN venues v ON v.id = s.default_venue_id
-         WHERE s.timetable_id = ?
-         ORDER BY s.semester, s.name`
-      )
-      .all(id)
+  handle('sections:list', sectionsList)
+  handle('sections:save', sectionsSave)
+  handle('sections:delete', sectionsDelete)
+
+  // ---------------- Publish identity (data layer only; no publish UI yet) ----------------
+  handle('settings:get-college', (db) => getCollegeSettings(db))
+  handle('settings:save-college', (db, payload) => saveCollegeSettings(db, payload))
+  handle('settings:delete-college', (db) => deleteCollegeSettings(db))
+  handle('identity:status', identityStatus)
+  handle('identity:options', (db) => identityOptions(db))
+  handle('identity:set-course-branch-all', setAllSectionsCourseBranch)
+  handle('identity:hygiene', (db) => hygieneReport(db))
+  handle('publish:validate', validatePublish)
+
+  // ---------------- Publish engine (v6) ----------------
+  handle('publish:settings:get', (db) => publishConfigFor(db).getSettings())
+  handle('publish:settings:save-profile', (db, payload) =>
+    publishConfigFor(db).saveProfile(payload)
+  )
+  handle('publish:settings:set-environment', (db, environment) =>
+    publishConfigFor(db).setActiveEnvironment(environment)
+  )
+  handle('publish:settings:remove-profile', (db, environment) =>
+    publishConfigFor(db).removeProfile(environment)
+  )
+  handle('publish:settings:test-connection', async (db, environment) => {
+    const config = publishConfigFor(db)
+    const env =
+      environment === undefined || environment === null || environment === ''
+        ? config.getActiveEnvironment()
+        : environment
+    const profile = config.getProfile(env)
+    if (!profile) fail(`Publish connection is not configured for ${env}.`)
+    const result = await testMongoConnection(profile)
+    return {
+      ...result,
+      environment: profile.environment,
+      message: `Connected to ${profile.database} (${result.latency_ms} ms).`
+    }
   })
 
-  handle('sections:save', (db, section = {}) => {
-    const timetableId = requireId(section.timetable_id, 'Timetable')
-    const semester = Number(section.semester)
-    if (!Number.isInteger(semester) || semester < 1 || semester > 8) {
-      fail('Semester must be a whole number from 1 to 8.')
-    }
-    const name = requireText(section.name, 'Section name')
-    const classOc = optionalText(section.class_oc)
-    const counselors = optionalText(section.counselors)
-    const defaultVenueId = optionalId(section.default_venue_id, 'Default venue')
+  handle('publish:statuses', (db, timetableId, environment) =>
+    getTimetablePublishStatuses(
+      db,
+      timetableId,
+      resolvePublishEnvironment(db, environment)
+    )
+  )
 
-    if (!db.prepare('SELECT id FROM timetables WHERE id = ?').get(timetableId)) {
-      fail('That timetable no longer exists.')
-    }
-    const duplicate = db
-      .prepare(
-        'SELECT id FROM sections WHERE timetable_id = ? AND semester = ? AND name = ? AND id != ?'
-      )
-      .get(timetableId, semester, name, Number(section.id) || -1)
-    if (duplicate) fail(`Sem ${semester}-${name} already exists in this timetable.`)
+  const optionsObject = (options) =>
+    options && typeof options === 'object' && !Array.isArray(options) ? options : {}
 
-    if (section.id) {
-      const id = requireId(section.id, 'Section')
-      const result = db
-        .prepare(
-          `UPDATE sections
-           SET timetable_id = ?, semester = ?, name = ?, class_oc = ?, counselors = ?, default_venue_id = ?
-           WHERE id = ?`
-        )
-        .run(timetableId, semester, name, classOc, counselors, defaultVenueId, id)
-      if (!result.changes) fail('That section no longer exists.')
-      return db.prepare('SELECT * FROM sections WHERE id = ?').get(id)
-    }
-    const info = db
-      .prepare(
-        `INSERT INTO sections (timetable_id, semester, name, class_oc, counselors, default_venue_id)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      )
-      .run(timetableId, semester, name, classOc, counselors, defaultVenueId)
-    return db.prepare('SELECT * FROM sections WHERE id = ?').get(info.lastInsertRowid)
+  handle('publish:section', (db, timetableId, sectionId, options) => {
+    const opts = optionsObject(options)
+    return withActivePublishStore(db, opts.environment, (store, environment) =>
+      publishSection(db, store, timetableId, sectionId, { ...opts, environment })
+    )
   })
 
-  handle('sections:delete', (db, sectionId) => {
-    const id = requireId(sectionId, 'Section')
-    if (!db.prepare('SELECT id FROM sections WHERE id = ?').get(id)) fail('That section no longer exists.')
-    db.prepare('DELETE FROM sections WHERE id = ?').run(id)
-    return { id }
+  handle('publish:teacher', (db, timetableId, teacherId, options) => {
+    const opts = optionsObject(options)
+    return withActivePublishStore(db, opts.environment, (store, environment) =>
+      publishTeacher(db, store, timetableId, teacherId, { ...opts, environment })
+    )
+  })
+
+  handle('publish:unpublish', (db, timetableId, kind, scheduleKey, options) => {
+    const opts = optionsObject(options)
+    return withActivePublishStore(db, opts.environment, (store, environment) =>
+      unpublishSchedule(db, store, {
+        ...opts,
+        timetableId,
+        kind,
+        scheduleKey,
+        environment
+      })
+    )
+  })
+
+  handle('publish:republish', (db, timetableId, kind, scheduleKey, options) => {
+    const opts = optionsObject(options)
+    return withActivePublishStore(db, opts.environment, (store, environment) =>
+      republishSchedule(db, store, {
+        ...opts,
+        timetableId,
+        kind,
+        scheduleKey,
+        environment
+      })
+    )
+  })
+
+  handle('publish:bulk', async (db, timetableId, payload) => {
+    const opts = optionsObject(payload)
+    const action = String(opts.action ?? '').trim().toLowerCase()
+    if (!['publish', 'unpublish', 'republish'].includes(action)) {
+      fail('Bulk action must be "publish", "unpublish" or "republish".')
+    }
+    const jobId =
+      String(opts.jobId ?? '').trim() ||
+      `bulk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+    const job = { cancelled: false }
+    publishBulkJobs.set(jobId, job)
+    try {
+      const data = await withActivePublishStore(db, opts.environment, (store, environment) => {
+        const runOptions = {
+          ...opts,
+          environment,
+          isCancelled: () => job.cancelled
+        }
+        if (action === 'publish') return publishAll(db, store, timetableId, runOptions)
+        if (action === 'unpublish') return unpublishAll(db, store, timetableId, runOptions)
+        return republishAll(db, store, timetableId, runOptions)
+      })
+      return { ...data, job_id: jobId }
+    } finally {
+      publishBulkJobs.delete(jobId)
+    }
+  })
+
+  handle('publish:cancel-bulk', (_db, jobId) => {
+    const id = String(jobId ?? '').trim()
+    if (!id) fail('Bulk job id is required.')
+    const job = publishBulkJobs.get(id)
+    if (job) {
+      job.cancelled = true
+      return { job_id: id, cancelled: true }
+    }
+    return { job_id: id, cancelled: false }
+  })
+
+  handle('publish:log', (db, filtersOrLimit) => {
+    if (
+      filtersOrLimit === undefined ||
+      filtersOrLimit === null ||
+      typeof filtersOrLimit === 'number'
+    ) {
+      return listPublishLog(db, filtersOrLimit)
+    }
+    return queryPublishLog(db, filtersOrLimit)
+  })
+
+  handle('publish:history', (db, filters) => queryPublishLog(db, filters))
+
+  handle('publish:payload', (db, timetableId, kind, scheduleKey) =>
+    getSchedulePayloadPreview(db, timetableId, kind, scheduleKey)
+  )
+
+  // ---------------- Publish hardening (verify, diff, history) ----------------
+  handle('publish:verify', (db, timetableId, environment) =>
+    withActivePublishStore(db, environment, (store, env) =>
+      verifyWithServer(db, store, timetableId, env)
+    )
+  )
+
+  handle('publish:verify-fix', (db, timetableId, payload) => {
+    const opts = optionsObject(payload)
+    return withActivePublishStore(db, opts.environment, (store, env) =>
+      applyServerFix(db, store, { ...opts, timetableId, environment: env })
+    )
+  })
+
+  handle('publish:diff', (db, timetableId, kind, scheduleKey, environment) =>
+    withActivePublishStore(db, environment, (store, env) =>
+      getScheduleDiff(db, store, timetableId, kind, scheduleKey, env)
+    )
+  )
+
+  handle('publish:remote-keys', (db, kind, environment) => {
+    const normalizedKind = String(kind ?? '').trim().toLowerCase()
+    if (normalizedKind !== 'section' && normalizedKind !== 'teacher') {
+      fail('Publish kind must be "section" or "teacher".')
+    }
+    return withActivePublishStore(db, environment, (store) => store.listKeys(normalizedKind))
   })
 
   // ---------------- Allocations ----------------

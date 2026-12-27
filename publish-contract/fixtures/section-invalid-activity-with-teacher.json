@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "scheduleKey": "XYZ|BTECH|CSE|5|B|2026-2027",
+  "college": "XYZ",
+  "collegeName": "XYZ Institute of Technology",
+  "course": "BTECH",
+  "branch": "CSE",
+  "semester": 5,
+  "section": "B",
+  "academicYear": "2026-2027",
+  "title": "Invalid fixture: activity with a teacher",
+  "isPublished": true,
+  "revision": 1,
+  "publishedAt": "2026-12-25T10:30:00.000Z",
+  "contentHash": "3b7e5c1d9a2f4e6b8c0d1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f",
+  "subjects": [],
+  "teachers": [{ "code": "KN", "name": "Ms. Kanchan" }],
+  "monday": [],
+  "tuesday": [],
+  "wednesday": [],
+  "thursday": [],
+  "friday": [
+    {
+      "subject": "SUPER - 30",
+      "typeOf": "A",
+      "startTime": "15:30",
+      "endTime": "16:25",
+      "teachers": ["KN"]
+    }
+  ],
+  "saturday": []
+}

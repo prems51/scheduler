@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "scheduleKey": "XYZ|BTECH|CSE|5|B|2026-2027",
+  "college": "XYZ",
+  "collegeName": "XYZ Institute of Technology",
+  "course": "BTECH",
+  "branch": "CSE",
+  "semester": 5,
+  "section": "B",
+  "academicYear": "2026-2027",
+  "title": "Students Timetable 2026-27 (Odd Semester)",
+  "effectiveFrom": "2026-07-14",
+  "classOC": "Ms. Prachi Gupta",
+  "isPublished": true,
+  "revision": 3,
+  "publishedAt": "2026-12-25T10:30:00.000Z",
+  "contentHash": "3b7e5c1d9a2f4e6b8c0d1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f",
+  "subjects": [
+    { "code": "BCS501", "name": "Database Management System" },
+    { "code": "BCS551", "name": "DBMS Lab" },
+    { "code": "MNPM501", "name": "Elective A" },
+    { "code": "HTCS501", "name": "Elective B" }
+  ],
+  "teachers": [
+    { "code": "KN", "name": "Ms. Kanchan" },
+    { "code": "PAG", "name": "Ms. Prachi Gupta" },
+    { "code": "ATS", "name": "Dr. Amit Sharma" },
+    { "code": "VB", "name": "Dr. V. Bansal" },
+    { "code": "RUG", "name": "Mr. R. Gupta" }
+  ],
+  "monday": [
+    {
+      "subject": "BCS501",
+      "subjectName": "Database Management System",
+      "typeOf": "L",
+      "startTime": "09:05",
+      "endTime": "10:00",
+      "teachers": ["KN"],
+      "venue": "B-321"
+    },
+    {
+      "subject": "BCS551",
+      "subjectName": "DBMS Lab",
+      "typeOf": "P",
+      "batch": "B1",
+      "startTime": "10:55",
+      "endTime": "12:45",
+      "teachers": ["PAG", "ATS"],
+      "venue": "LAB-2"
+    },
+    {
+      "subject": "BCS551",
+      "subjectName": "DBMS Lab",
+      "typeOf": "P",
+      "batch": "B2",
+      "startTime": "10:55",
+      "endTime": "12:45",
+      "teachers": ["KN"],
+      "venue": "LAB-3"
+    }
+  ],
+  "tuesday": [
+    {
+      "subject": "HTCS501",
+      "subjectName": "Elective B",
+      "typeOf": "L",
+      "electiveGroup": "E1",
+      "startTime": "10:00",
+      "endTime": "10:55",
+      "teachers": ["RUG"],
+      "venue": "B-322"
+    },
+    {
+      "subject": "MNPM501",
+      "subjectName": "Elective A",
+      "typeOf": "L",
+      "electiveGroup": "E1",
+      "startTime": "10:00",
+      "endTime": "10:55",
+      "teachers": ["VB"],
+      "venue": "B-321"
+    }
+  ],
+  "wednesday": [
+    {
+      "subject": "BCS501",
+      "subjectName": "Database Management System",
+      "typeOf": "L",
+      "startTime": "13:40",
+      "endTime": "14:35",
+      "teachers": ["KN"],
+      "venue": "B-321",
+      "mergeGroup": "M1",
+      "mergedWith": ["C"]
+    }
+  ],
+  "thursday": [],
+  "friday": [
+    {
+      "subject": "SUPER - 30",
+      "typeOf": "A",
+      "startTime": "15:30",
+      "endTime": "16:25",
+      "teachers": []
+    }
+  ],
+  "saturday": []
+}

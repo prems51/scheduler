@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "scheduleKey": "XYZ|BTECH|ECE|3|A|2026-2027",
+  "college": "XYZ",
+  "collegeName": "XYZ Institute of Technology",
+  "course": "BTECH",
+  "branch": "ECE",
+  "semester": 3,
+  "section": "A",
+  "academicYear": "2026-2027",
+  "title": "Students Timetable 2026-27 (Odd Semester)",
+  "effectiveFrom": "2026-07-14",
+  "isPublished": true,
+  "revision": 1,
+  "publishedAt": "2026-12-25T10:30:00.000Z",
+  "contentHash": "5a9fe342a78255963f6e9bf50093c7e7b25ff2c2520082353b83bddf810d81ae",
+  "subjects": [
+    {
+      "code": "AEC301",
+      "name": "Signals"
+    }
+  ],
+  "teachers": [
+    {
+      "code": "ATS",
+      "name": "Dr. Amit Sharma"
+    }
+  ],
+  "monday": [
+    {
+      "subject": "AEC301",
+      "subjectName": "Signals",
+      "typeOf": "L",
+      "startTime": "10:00",
+      "endTime": "11:00",
+      "teachers": [
+        "ATS"
+      ],
+      "venue": "B-318"
+    }
+  ],
+  "tuesday": [],
+  "wednesday": [],
+  "thursday": [],
+  "friday": [
+    {
+      "subject": "Library",
+      "typeOf": "A",
+      "startTime": "09:00",
+      "endTime": "10:00",
+      "teachers": []
+    }
+  ],
+  "saturday": []
+}

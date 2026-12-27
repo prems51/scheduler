@@ -11,6 +11,8 @@
 
 import { randomUUID } from 'node:crypto'
 import { sectionLabel } from './desktop-shared/labels.js'
+import { insertTimetableCopy } from './src/main/timetableApi.js'
+import { insertSectionRow } from './src/main/sectionsApi.js'
 import { DEFAULT_TIMING, computePeriods } from './src/shared/timing.js'
 import { getTimingForTimetable } from './src/main/timetableTiming.js'
 import {
@@ -1371,54 +1373,33 @@ export function duplicateTimetable(db, timetableId, newTitle) {
   const source = db
     .prepare(
       `SELECT id, title, effective_from, coordinator, convener,
-              start_time, period_minutes, lunch_minutes, period_count
+              start_time, period_minutes, lunch_minutes, period_count, semester_type
        FROM timetables WHERE id = ?`
     )
     .get(sourceId)
   if (!source) throw new Error('That timetable no longer exists.')
 
   const copy = db.transaction(() => {
-    const newId = Number(
-      db
-        .prepare(
-          `INSERT INTO timetables
-             (title, effective_from, coordinator, convener,
-              start_time, period_minutes, lunch_minutes, period_count)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          title,
-          source.effective_from ?? null,
-          source.coordinator ?? null,
-          source.convener ?? null,
-          source.start_time ?? DEFAULT_TIMING.startTime,
-          source.period_minutes ?? DEFAULT_TIMING.periodMinutes,
-          source.lunch_minutes ?? DEFAULT_TIMING.lunchMinutes,
-          source.period_count ?? DEFAULT_TIMING.periodCount
-        )
-        .lastInsertRowid
-    )
+    // Title/timing are copied, academic_year stays NULL for the user to confirm.
+    // Publications and publish_log are never copied.
+    const newId = insertTimetableCopy(db, source, title)
 
     const sectionMap = new Map()
-    const insertSection = db.prepare(
-      `INSERT INTO sections
-         (timetable_id, semester, name, class_oc, counselors, default_venue_id)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    )
     const sections = db
       .prepare('SELECT * FROM sections WHERE timetable_id = ? ORDER BY id')
       .all(sourceId)
     for (const section of sections) {
-      const sectionId = Number(
-        insertSection.run(
-          newId,
-          section.semester,
-          section.name,
-          section.class_oc ?? null,
-          section.counselors ?? null,
-          section.default_venue_id ?? null
-        ).lastInsertRowid
-      )
+      // course and branch are identity of the section and are copied.
+      const sectionId = insertSectionRow(db, {
+        timetable_id: newId,
+        semester: section.semester,
+        name: section.name,
+        class_oc: section.class_oc ?? null,
+        counselors: section.counselors ?? null,
+        default_venue_id: section.default_venue_id ?? null,
+        course: section.course ?? null,
+        branch: section.branch ?? null
+      })
       sectionMap.set(section.id, sectionId)
     }
 

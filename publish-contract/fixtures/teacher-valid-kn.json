@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "scheduleKey": "XYZ|KN|2026-2027|ODD",
+  "college": "XYZ",
+  "collegeName": "XYZ Institute of Technology",
+  "teacherCode": "KN",
+  "teacherName": "Ms. Kanchan",
+  "academicYear": "2026-2027",
+  "isPublished": true,
+  "revision": 1,
+  "publishedAt": "2026-12-25T10:30:00.000Z",
+  "contentHash": "055becef2043ac2f481cac0fe8952d006bb7445dbb568341d5894ceb614308d0",
+  "monday": [
+    {
+      "subject": "BCS501",
+      "subjectName": "Database Management System",
+      "typeOf": "L",
+      "startTime": "09:00",
+      "endTime": "10:00",
+      "venue": "B-321",
+      "classes": [
+        {
+          "course": "BTECH",
+          "branch": "CSE",
+          "semester": 5,
+          "section": "B"
+        }
+      ]
+    },
+    {
+      "subject": "BCS551",
+      "subjectName": "DBMS Lab",
+      "typeOf": "P",
+      "startTime": "11:00",
+      "endTime": "13:00",
+      "venue": "LAB-3",
+      "classes": [
+        {
+          "course": "BTECH",
+          "branch": "CSE",
+          "semester": 5,
+          "section": "B",
+          "batch": "B2"
+        }
+      ]
+    }
+  ],
+  "tuesday": [],
+  "wednesday": [
+    {
+      "subject": "BCS501",
+      "subjectName": "Database Management System",
+      "typeOf": "L",
+      "startTime": "13:55",
+      "endTime": "14:55",
+      "venue": "B-321",
+      "classes": [
+        {
+          "course": "BTECH",
+          "branch": "CSE",
+          "semester": 5,
+          "section": "B"
+        },
+        {
+          "course": "BTECH",
+          "branch": "CSE",
+          "semester": 5,
+          "section": "C"
+        }
+      ]
+    }
+  ],
+  "thursday": [],
+  "friday": [],
+  "saturday": []
+}

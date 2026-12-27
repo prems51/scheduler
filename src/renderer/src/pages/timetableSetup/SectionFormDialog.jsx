@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Modal from '../../components/Modal'
 
 export default function SectionFormDialog({
@@ -6,19 +6,40 @@ export default function SectionFormDialog({
   timetableId,
   venues,
   defaultSemester = null,
+  identityLocked = false,
   onClose,
   onSaved
 }) {
   const editing = Boolean(section?.id)
+  const locked = editing && identityLocked
   const [form, setForm] = useState({
     semester: section?.semester ?? defaultSemester ?? 5,
     name: section?.name ?? '',
     class_oc: section?.class_oc ?? '',
     counselors: section?.counselors ?? '',
-    default_venue_id: section?.default_venue_id ?? ''
+    default_venue_id: section?.default_venue_id ?? '',
+    course: section?.course ?? '',
+    branch: section?.branch ?? ''
   })
+  const [options, setOptions] = useState({ courses: [], branches: [] })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadOptions() {
+      try {
+        const response = await window.api.identity.options()
+        if (!cancelled && response.ok) setOptions(response.data)
+      } catch {
+        // Autocomplete is optional; typing still works.
+      }
+    }
+    loadOptions()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const update = (key) => (event) => setForm((previous) => ({ ...previous, [key]: event.target.value }))
 
@@ -36,7 +57,9 @@ export default function SectionFormDialog({
         name: String(form.name).trim(),
         class_oc: form.class_oc.trim() || null,
         counselors: form.counselors.trim() || null,
-        default_venue_id: form.default_venue_id ? Number(form.default_venue_id) : null
+        default_venue_id: form.default_venue_id ? Number(form.default_venue_id) : null,
+        course: form.course.trim() || null,
+        branch: form.branch.trim() || null
       }
       if (editing) payload.id = section.id
       const response = await window.api.sections.save(payload)
@@ -69,7 +92,12 @@ export default function SectionFormDialog({
       <div className="form-grid">
         <label className="form-field form-field-small">
           <span>Semester</span>
-          <select className="input" value={form.semester} onChange={update('semester')}>
+          <select
+            className="input"
+            value={form.semester}
+            onChange={update('semester')}
+            disabled={locked}
+          >
             {[1, 2, 3, 4, 5, 6, 7, 8].map((semester) => (
               <option key={semester} value={semester}>
                 {semester}
@@ -79,7 +107,50 @@ export default function SectionFormDialog({
         </label>
         <label className="form-field form-field-small">
           <span>Section</span>
-          <input type="text" className="input" value={form.name} onChange={update('name')} placeholder="B" />
+          <input
+            type="text"
+            className="input"
+            value={form.name}
+            onChange={update('name')}
+            placeholder="B"
+            disabled={locked}
+          />
+        </label>
+        <label className="form-field">
+          <span>Course</span>
+          <input
+            type="text"
+            className="input"
+            list="section-course-options"
+            value={form.course}
+            onChange={update('course')}
+            placeholder="B.Tech"
+            spellCheck={false}
+            disabled={locked}
+          />
+          <datalist id="section-course-options">
+            {options.courses.map((course) => (
+              <option key={course} value={course} />
+            ))}
+          </datalist>
+        </label>
+        <label className="form-field">
+          <span>Branch</span>
+          <input
+            type="text"
+            className="input"
+            list="section-branch-options"
+            value={form.branch}
+            onChange={update('branch')}
+            placeholder="CSE"
+            spellCheck={false}
+            disabled={locked}
+          />
+          <datalist id="section-branch-options">
+            {options.branches.map((branch) => (
+              <option key={branch} value={branch} />
+            ))}
+          </datalist>
         </label>
         <label className="form-field">
           <span>Class O.C.</span>
@@ -114,6 +185,12 @@ export default function SectionFormDialog({
           </select>
         </label>
       </div>
+      {locked && (
+        <p className="settings-note">
+          Course, branch, section name and semester are locked because this timetable is
+          published in production. Unpublish it first.
+        </p>
+      )}
       {error && <p className="form-error">{error}</p>}
     </Modal>
   )

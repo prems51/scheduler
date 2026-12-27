@@ -3,6 +3,7 @@ import { useActiveTimetable } from '../context/ActiveTimetableContext'
 import ConfirmDialog from '../components/ConfirmDialog'
 import TimetableFormDialog from './timetableSetup/TimetableFormDialog'
 import SectionFormDialog from './timetableSetup/SectionFormDialog'
+import CourseBranchDialog from './timetableSetup/CourseBranchDialog'
 import AllocationDialog from './timetableSetup/AllocationDialog'
 import CopyAllocationsDialog from './timetableSetup/CopyAllocationsDialog'
 import DuplicateTimetableDialog from './timetableSetup/DuplicateTimetableDialog'
@@ -38,6 +39,7 @@ export default function TimetableSetup() {
   const [duplicateOpen, setDuplicateOpen] = useState(false)
   // { section: null | section, semester: number | null }
   const [sectionDialog, setSectionDialog] = useState(null)
+  const [courseBranchOpen, setCourseBranchOpen] = useState(false)
   const [collapsedSemesters, setCollapsedSemesters] = useState(readCollapsed)
   const [allocationDialog, setAllocationDialog] = useState(null)
   const [copyOpen, setCopyOpen] = useState(false)
@@ -315,13 +317,23 @@ export default function TimetableSetup() {
           <aside className="setup-sections">
             <div className="panel-header">
               <h2>Sections</h2>
-              <button
-                type="button"
-                className="button button-small"
-                onClick={() => setSectionDialog({ section: null, semester: null })}
-              >
-                Add section
-              </button>
+              <div className="panel-actions">
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={() => setCourseBranchOpen(true)}
+                  disabled={sections.length === 0}
+                >
+                  Set course/branch for all
+                </button>
+                <button
+                  type="button"
+                  className="button button-small"
+                  onClick={() => setSectionDialog({ section: null, semester: null })}
+                >
+                  Add section
+                </button>
+              </div>
             </div>
 
             {sections.length === 0 ? (
@@ -413,7 +425,8 @@ export default function TimetableSetup() {
                       Sem {selectedSection.semester} - {selectedSection.name}
                     </h2>
                     <p className="muted small">
-                      Class O.C.: {selectedSection.class_oc || '—'}
+                      Course: {selectedSection.course || '—'} · Branch: {selectedSection.branch || '—'}
+                      {' · '}Class O.C.: {selectedSection.class_oc || '—'}
                       {selectedSection.counselors ? ` · Counselors: ${selectedSection.counselors}` : ''}
                       {selectedSection.default_venue_code
                         ? ` · Default venue: ${selectedSection.default_venue_code}`
@@ -562,8 +575,24 @@ export default function TimetableSetup() {
           timetableId={activeTimetable.id}
           venues={venues}
           defaultSemester={sectionDialog.semester}
+          identityLocked={Boolean(activeTimetable.identity_locked)}
           onClose={() => setSectionDialog(null)}
           onSaved={handleSectionSaved}
+        />
+      )}
+
+      {courseBranchOpen && activeTimetable && (
+        <CourseBranchDialog
+          timetableId={activeTimetable.id}
+          timetableTitle={activeTimetable.title}
+          onClose={() => setCourseBranchOpen(false)}
+          onSaved={async (result) => {
+            setCourseBranchOpen(false)
+            await loadSections(selectedSectionId)
+            notify('success', 'Course/branch updated', [
+              `${result.updated} section(s) updated.`
+            ])
+          }}
         />
       )}
 
